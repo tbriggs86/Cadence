@@ -343,6 +343,17 @@ await test('every listed model exists in the vendored runtime with the pinned ru
   }
 });
 
+await test('a model discarded by the GPU is reloaded once and the request still succeeds', async () => {
+  let calls = 0;
+  llm.setTestEngine(async () => { calls++; if (calls === 1) throw new Error('The current Object has already been disposed'); return 'recovered'; });
+  assert.equal(await llm.complete('hello'), 'recovered'); assert.equal(calls, 2);
+  calls = 0;
+  llm.setTestEngine(async () => { calls++; throw new Error('Device was lost'); });
+  await assert.rejects(llm.complete('hello'), /took back the memory/); assert.equal(calls, 2);
+  llm.setTestEngine(async () => { throw new Error('something else'); });
+  await assert.rejects(llm.complete('hello'), /something else/);
+});
+
 await test('deleting the account removes every record', async () => {
   const id = store.currentAccount().id;
   await store.deleteAccount(id);

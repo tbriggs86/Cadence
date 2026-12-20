@@ -154,6 +154,7 @@ export async function install(key) {
 
 function friendlyError(e) {
   const m = String((e && e.message) || e);
+  if (GPU_LOST.test(m)) return 'The phone took back the memory the AI model was using. Close other apps and try again.';
   if (/integrity/i.test(m)) return 'A downloaded model file did not match its expected fingerprint, so Cadence refused to load it. Remove the model and try again.';
   if (/quota|storage/i.test(m)) return 'The browser ran out of storage space while saving the model.';
   if (/out of memory|device.*lost|OOM|allocation/i.test(m)) return 'This device ran out of graphics memory loading the model. It cannot run this model.';
@@ -197,8 +198,18 @@ let cancelFlag = false;
  * Run one completion. `prompt` is the full instruction text. Calls are serialised.
  * opts: { temperature, max_tokens, onToken }
  */
+// The phone can reclaim the GPU while the model is loaded (memory pressure, or the app being
+// sent to the background). The runtime then disposes the model and any later call fails with
+// "already been disposed" or a device-lost error. Cadence reloads it from the local cache once.
+const GPU_LOST = /already been disposed|device (was )?lost|DeviceLostError|GPUDevice|instance reference no longer exists/i;
+export const isGpuLost = (e) => GPU_LOST.test(String((e && (e.name + ' ' + e.message)) || e));
+
+/**
+ * Run one completion. `prompt` is the full instruction text. Calls are serialised.
+ * opts: { temperature, max_tokens, onToken }
+ */
 export function complete(prompt, opts = {}) {
-  const run = async () => {
+  const attempt = async () => {
     await ensureReady();
     cancelFlag = false;
     if (testEngine) {
@@ -225,12 +236,23 @@ export function complete(prompt, opts = {}) {
       if (cancelFlag) throw new CancelledError();
       return out;
     } catch (e) {
-      if (e instanceof CancelledError) throw e;
+      if (e instanceof CancelledError || isGpuLost(e)) throw e;
       if (/context window|exceed/i.test(String(e.message))) throw new Error('There was too much context for this model to process at once.');
       throw new Error(friendlyError(e));
     } finally {
-      if (engine) { try { await engine.resetChat(); } catch { /* ignore */ } }
-      set({ phase: engine ? 'ready' : 'idle' });
+      if (engine) { try { await engine.resetChat(); } catch { /* engine may be gone */ } }
+      if (state.phase === 'generating') set({ phase: engine ? 'ready' : 'idle' });
+    }
+  };
+  const run = async () => {
+    try { return await attempt(); } catch (e) {
+      if (!isGpuLost(e)) throw e;
+      killWorker(); set({ phase: 'idle', loadedId: null, detail: 'Reloading the AI model…' });
+      try { return await attempt(); } catch (e2) {
+        if (!isGpuLost(e2)) throw e2;
+        killWorker(); set({ phase: 'idle', loadedId: null });
+        throw new Error('The phone took back the memory the AI model needs, twice in a row. Close other apps, keep Cadence open on screen while it writes, and try again.');
+      }
     }
   };
   const p = chain.then(run, run);
