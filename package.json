@@ -1,0 +1,8 @@
+{
+  "name": "cadence",
+  "private": true,
+  "type": "module",
+  "description": "Cadence — a private, on-device dating communication consultant. Static site; no build step.",
+  "scripts": { "test": "node tests/unit.mjs", "test:browser": "node tests/browser.mjs", "serve": "python3 -m http.server 8080" },
+  "devDependencies": { "fake-indexeddb": "^6.0.0", "puppeteer-core": "^24.0.0" }
+}

@@ -1,0 +1,244 @@
+// Cadence — on-device language model (WebGPU, via the vendored WebLLM runtime).
+// Inference happens in this browser. The only network requests this module causes are the
+// one-time downloads of the public model files (weights from huggingface.co, runtime from
+// raw.githubusercontent.com). No profile, conversation or prompt text is ever sent anywhere.
+import { MODELS, modelByKey } from './models.js';
+import { device } from './store.js';
+
+let webllmP = null;
+const webllm = () => (webllmP ||= import('../vendor/web-llm/index.js'));
+
+export const state = {
+  selectedKey: null,     // model the user chose
+  phase: 'idle',         // idle | downloading | loading | ready | generating | error
+  progress: 0,           // 0..1 during download/load
+  detail: '',
+  error: null,
+  loadedId: null,
+};
+const listeners = new Set();
+export const onState = (cb) => { listeners.add(cb); return () => listeners.delete(cb); };
+const set = (patch) => { Object.assign(state, patch); listeners.forEach((cb) => { try { cb(state); } catch (e) { console.error(e); } }); };
+
+let engine = null;
+let worker = null;
+let testEngine = null;
+let deviceInfo = null;
+
+export class CancelledError extends Error { constructor() { super('Cancelled'); this.name = 'CancelledError'; } }
+export class NoModelError extends Error { constructor(msg) { super(msg || 'No language model is installed.'); this.name = 'NoModelError'; } }
+
+/** For automated tests only: replaces the model with a function (messages, opts) => string. */
+export function setTestEngine(fn) { testEngine = fn; set({ phase: fn ? 'ready' : 'idle', selectedKey: fn ? 'test' : null }); }
+
+// ---------- device assessment ----------
+export async function assessDevice(force) {
+  if (deviceInfo && !force) return deviceInfo;
+  const ua = navigator.userAgent || '';
+  const info = {
+    webgpu: false, f16: false, maxBufferMB: 0, gpu: '',
+    memoryGB: navigator.deviceMemory || null,
+    mobile: /Android|iPhone|iPad|iPod/i.test(ua) || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform || '')),
+    ios: /iPhone|iPad|iPod/i.test(ua) || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform || '')),
+    freeGB: null, quotaGB: null, persisted: null,
+  };
+  try {
+    if (navigator.gpu) {
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (adapter) {
+        info.webgpu = true;
+        info.f16 = adapter.features.has('shader-f16');
+        info.maxBufferMB = Math.round((adapter.limits.maxBufferSize || 0) / 1048576);
+        const ai = adapter.info || {};
+        info.gpu = [ai.vendor, ai.architecture, ai.description].filter(Boolean).join(' ');
+        info.softwareGPU = /swiftshader|llvmpipe|software/i.test(info.gpu) || ai.isFallbackAdapter === true;
+      }
+    }
+  } catch (e) { info.gpuError = String(e && e.message || e); }
+  try {
+    const est = await navigator.storage.estimate();
+    info.quotaGB = est.quota / 1e9; info.freeGB = (est.quota - est.usage) / 1e9;
+    info.persisted = navigator.storage.persisted ? await navigator.storage.persisted() : null;
+  } catch { /* unavailable */ }
+  deviceInfo = info;
+  return info;
+}
+
+export const variantFor = (model, info) => (info && info.f16 ? model.variants.f16 : model.variants.f32);
+
+/** Honest per-model verdict for this device: ok | risky | no, with the reason shown to the user. */
+export function verdict(model, info) {
+  const v = variantFor(model, info);
+  if (!info.webgpu) return { level: 'no', reason: 'This browser does not provide WebGPU, which on-device AI requires. Try the current version of Safari (iOS 26 or later), Chrome or Edge.' };
+  if (info.softwareGPU) return { level: 'no', reason: 'This browser is using software graphics, which is far too slow to run a language model.' };
+  if (info.freeGB !== null && info.freeGB < model.downloadGB * 1.15) return { level: 'no', reason: `Not enough free browser storage: about ${model.downloadGB} GB is needed and ${info.freeGB.toFixed(1)} GB is available.` };
+  if (info.mobile) {
+    if (v.vramMB > 2600) return { level: 'no', reason: `Needs about ${(v.vramMB / 1024).toFixed(1)} GB of graphics memory, more than phone and tablet browsers allow a page to use. Use a computer for this model.` };
+    if (info.memoryGB && info.memoryGB < 6) return { level: 'risky', reason: 'This device reports limited memory. The model may fail to load or the page may reload while it runs.' };
+    return { level: 'risky', reason: `Needs about ${(v.vramMB / 1024).toFixed(1)} GB of graphics memory. Recent phones with 8 GB of RAM or more are the realistic minimum; the only way to know for certain is to try it.` };
+  }
+  if (v.vramMB > 6000) return { level: 'risky', reason: `Needs about ${(v.vramMB / 1024).toFixed(1)} GB of graphics memory: a dedicated GPU, or Apple silicon with 16 GB of memory or more.` };
+  if (info.memoryGB && info.memoryGB < 8 && v.vramMB > 3000) return { level: 'risky', reason: 'This computer reports under 8 GB of memory, which may not be enough.' };
+  return { level: 'ok', reason: `Needs about ${(v.vramMB / 1024).toFixed(1)} GB of graphics memory, which this kind of device normally has.` };
+}
+export function recommended(info) {
+  const order = info.mobile ? ['olmo2-1b'] : ['phi4-mini', 'olmo2-1b'];
+  for (const k of order) { const m = modelByKey(k); if (verdict(m, info).level !== 'no') return m; }
+  return null;
+}
+
+async function appConfigFor(variant) {
+  const lib = await webllm();
+  const base = lib.prebuiltAppConfig.model_list.find((r) => r.model_id === variant.id);
+  if (!base) throw new Error('Model record missing from the runtime.');
+  // Restrict the runtime to this single approved record and pin the runtime file's hash.
+  const record = { ...base, model_lib: variant.lib, integrity: { model_lib: variant.sri, onFailure: 'error' } };
+  return { ...lib.prebuiltAppConfig, model_list: [record] };
+}
+
+// ---------- install / load / remove ----------
+export async function init() {
+  const key = await device.get('modelKey', null);
+  if (key && modelByKey(key)) set({ selectedKey: key });
+  return state;
+}
+
+export async function isInstalled(key) {
+  const model = modelByKey(key); if (!model) return false;
+  try {
+    const lib = await webllm();
+    for (const v of Object.values(model.variants)) if (await lib.hasModelInCache(v.id, await appConfigFor(v))) return true;
+  } catch { /* cache unavailable */ }
+  return false;
+}
+
+function killWorker() { if (worker) { try { worker.terminate(); } catch { /* gone */ } } worker = null; engine = null; }
+
+/** Download (if needed) and load a model. Progress is reported through onState. */
+export async function install(key) {
+  const model = modelByKey(key);
+  if (!model) throw new Error('Unknown model.');
+  const info = await assessDevice();
+  const vd = verdict(model, info);
+  if (vd.level === 'no') throw new Error(vd.reason);
+  const variant = variantFor(model, info);
+  killWorker();
+  set({ phase: 'downloading', progress: 0, detail: 'Starting…', error: null, loadedId: null });
+  try {
+    const lib = await webllm();
+    worker = new Worker(new URL('./llm-worker.js', import.meta.url), { type: 'module' });
+    engine = await lib.CreateWebWorkerMLCEngine(worker, variant.id, {
+      appConfig: await appConfigFor(variant),
+      initProgressCallback: (p) => {
+        const loading = /cache|shader|Loading model from|Finish/i.test(p.text || '') && !/Fetching/i.test(p.text || '');
+        set({ phase: loading ? 'loading' : 'downloading', progress: p.progress || 0, detail: p.text || '' });
+      },
+    }, { context_window_size: model.context });
+    await device.set('modelKey', key);
+    set({ selectedKey: key, phase: 'ready', progress: 1, detail: '', loadedId: variant.id, error: null });
+  } catch (e) {
+    const cancelled = state.phase === 'idle';
+    killWorker();
+    if (cancelled) throw new CancelledError();
+    const msg = friendlyError(e);
+    set({ phase: 'error', error: msg, detail: '' });
+    throw new Error(msg);
+  }
+}
+
+function friendlyError(e) {
+  const m = String((e && e.message) || e);
+  if (/integrity/i.test(m)) return 'A downloaded model file did not match its expected fingerprint, so Cadence refused to load it. Remove the model and try again.';
+  if (/quota|storage/i.test(m)) return 'The browser ran out of storage space while saving the model.';
+  if (/out of memory|device.*lost|OOM|allocation/i.test(m)) return 'This device ran out of graphics memory loading the model. It cannot run this model.';
+  if (/fetch|network|Failed to load/i.test(m)) return 'The model download was interrupted. Check your connection and try again; the download resumes where it stopped.';
+  if (/WebGPU|shader-f16|adapter/i.test(m)) return 'This browser’s WebGPU support is not sufficient for this model. (' + m.slice(0, 140) + ')';
+  return m.slice(0, 300);
+}
+
+/** Stop a download or model load in progress. Partial downloads stay cached and resume later. */
+export function cancelInstall() {
+  if (state.phase === 'downloading' || state.phase === 'loading') { set({ phase: 'idle', progress: 0, detail: '' }); killWorker(); }
+}
+
+export async function unload() {
+  try { if (engine) await engine.unload(); } catch { /* ignore */ }
+  killWorker();
+  if (!testEngine) set({ phase: 'idle', loadedId: null, progress: 0 });
+}
+
+export async function remove(key) {
+  const model = modelByKey(key); if (!model) return;
+  await unload();
+  const lib = await webllm();
+  for (const v of Object.values(model.variants)) { try { await lib.deleteModelAllInfoInCache(v.id, await appConfigFor(v)); } catch { /* not cached */ } }
+  if (state.selectedKey === key) { await device.del('modelKey'); set({ selectedKey: null }); }
+}
+
+/** Make sure the chosen model is in memory (loads from the local cache; no download if installed). */
+export async function ensureReady() {
+  if (testEngine) return;
+  if (engine && (state.phase === 'ready' || state.phase === 'generating')) return;
+  if (!state.selectedKey) throw new NoModelError('No language model is installed yet. Install one in Settings → AI model.');
+  await install(state.selectedKey);
+}
+
+// ---------- generation ----------
+let chain = Promise.resolve();
+let cancelFlag = false;
+
+/**
+ * Run one completion. `prompt` is the full instruction text. Calls are serialised.
+ * opts: { temperature, max_tokens, onToken }
+ */
+export function complete(prompt, opts = {}) {
+  const run = async () => {
+    await ensureReady();
+    cancelFlag = false;
+    if (testEngine) {
+      const out = await testEngine([{ role: 'user', content: prompt }], opts);
+      if (cancelFlag) throw new CancelledError();
+      return String(out);
+    }
+    set({ phase: 'generating' });
+    try {
+      // Instructions are sent as a single user turn: every approved model's chat template supports that.
+      const stream = await engine.chat.completions.create({
+        messages: [{ role: 'user', content: prompt }],
+        temperature: opts.temperature ?? 0.8,
+        top_p: opts.top_p ?? 0.92,
+        frequency_penalty: opts.frequency_penalty ?? 0.2,
+        max_tokens: opts.max_tokens ?? 220,
+        stream: true,
+      });
+      let out = '';
+      for await (const chunk of stream) {
+        out += (chunk.choices[0] && chunk.choices[0].delta && chunk.choices[0].delta.content) || '';
+        if (opts.onToken) opts.onToken(out);
+      }
+      if (cancelFlag) throw new CancelledError();
+      return out;
+    } catch (e) {
+      if (e instanceof CancelledError) throw e;
+      if (/context window|exceed/i.test(String(e.message))) throw new Error('There was too much context for this model to process at once.');
+      throw new Error(friendlyError(e));
+    } finally {
+      if (engine) { try { await engine.resetChat(); } catch { /* ignore */ } }
+      set({ phase: engine ? 'ready' : 'idle' });
+    }
+  };
+  const p = chain.then(run, run);
+  chain = p.catch(() => {});
+  return p;
+}
+
+export function cancel() {
+  cancelFlag = true;
+  try { if (engine) engine.interruptGenerate(); } catch { /* ignore */ }
+}
+
+export const isReady = () => !!testEngine || state.phase === 'ready' || state.phase === 'generating';
+export const hasModel = () => !!testEngine || !!state.selectedKey;
+export const contextBudget = () => { const m = modelByKey(state.selectedKey); return m ? m.context : 4096; };
+export const currentModel = () => modelByKey(state.selectedKey);
+export { MODELS };
