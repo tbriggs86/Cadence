@@ -67,11 +67,17 @@ export async function assessDevice(force) {
 export const variantFor = (model, info) => (info && info.f16 ? model.variants.f16 : model.variants.f32);
 
 /** Honest per-model verdict for this device: ok | risky | no, with the reason shown to the user. */
-export function verdict(model, info) {
+export function verdict(model, info, installed = false) {
   const v = variantFor(model, info);
   if (!info.webgpu) return { level: 'no', reason: 'This browser does not provide WebGPU, which on-device AI requires. Try the current version of Safari (iOS 26 or later), Chrome or Edge.' };
   if (info.softwareGPU) return { level: 'no', reason: 'This browser is using software graphics, which is far too slow to run a language model.' };
-  if (info.freeGB !== null && info.freeGB < model.downloadGB * 1.15) return { level: 'no', reason: `Not enough free browser storage: about ${model.downloadGB} GB is needed and ${info.freeGB.toFixed(1)} GB is available.` };
+  // Storage only matters for a download. An installed model is already on the device, and an
+  // interrupted download may account for the space that now looks "missing", so a shortfall
+  // is a warning the user can override, not a block.
+  if (!installed && info.freeGB !== null && info.freeGB < model.downloadGB * 1.15) {
+    if (info.freeGB < 0.2) return { level: 'no', reason: `Not enough free browser storage: about ${model.downloadGB} GB is needed and ${info.freeGB.toFixed(1)} GB is available.` };
+    return { level: 'risky', reason: `Browser storage is tight: about ${model.downloadGB} GB is needed and ${info.freeGB.toFixed(1)} GB is available. If part of this model was downloaded earlier, only the rest is fetched and it may fit. If space runs out the download stops, keeps what it has, and nothing else is affected.` };
+  }
   if (info.mobile) {
     if (v.vramMB > 2600) return { level: 'no', reason: `Needs about ${(v.vramMB / 1024).toFixed(1)} GB of graphics memory, more than phone and tablet browsers allow a page to use. Use a computer for this model.` };
     if (info.memoryGB && info.memoryGB < 6) return { level: 'risky', reason: 'This device reports limited memory. The model may fail to load or the page may reload while it runs.' };
@@ -119,7 +125,7 @@ export async function install(key) {
   const model = modelByKey(key);
   if (!model) throw new Error('Unknown model.');
   const info = await assessDevice();
-  const vd = verdict(model, info);
+  const vd = verdict(model, info, await isInstalled(key));
   if (vd.level === 'no') throw new Error(vd.reason);
   const variant = variantFor(model, info);
   killWorker();

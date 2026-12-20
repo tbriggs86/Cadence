@@ -27,7 +27,7 @@ async function modelSection(box) {
     !info.webgpu ? h('div', { class: 'notice warn' }, icon('info', 18), h('span', null, 'On-device AI needs WebGPU. Use a current version of Safari (iOS/iPadOS/macOS 26 or later), Chrome or Edge. Cadence will not fall back to templates or to a cloud service; without a model it simply cannot draft, though you can still organise matches and conversations.')) : null));
 
   for (const m of MODELS) {
-    const vd = llm.verdict(m, info);
+    const vd = llm.verdict(m, info, installed[m.key]);
     const active = s.selectedKey === m.key;
     const busyHere = active && (s.phase === 'downloading' || s.phase === 'loading');
     const card = h('div', { class: 'card model ' + vd.level + (active ? ' active' : '') },
