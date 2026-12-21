@@ -68,7 +68,7 @@ export function matchMarkdown(match, recs = []) {
   if (basics.length) L.push('## Basics', '', ...basics.map(([k, v]) => `- **${k}:** ${clean(v)}`), '');
   const facts = match.facts || [];
   if (facts.length) {
-    L.push(`## What I know about ${name}`, '', '_“Unconfirmed” marks my own interpretation rather than something they said or showed._', '');
+    L.push(`## What I know about ${name}`, '', `_Lines copied from their profile are in their own words, so “I” in them means ${name}, not me. “Unconfirmed” marks my own interpretation rather than something they said or showed._`, '');
     const cats = [...new Set(facts.map((f) => f.cat || 'Profile'))];
     for (const c of cats) {
       L.push(`### ${c}`, '');
