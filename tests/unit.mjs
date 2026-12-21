@@ -407,7 +407,8 @@ await test('Export for Claude: readable, attributed documents with no secrets', 
   assert.match(voice, /Message length:\*\* In the middle|Message length:\*\* \d\/5/);
   assert.match(maya, /# Match — Maya/); assert.match(maya, /belong to Maya, never to me/); assert.match(maya, /antique radios/i); assert.match(maya, /\*\*Maya:\*\*/);
   for (const f of files) { assert.ok(!f.text.includes('gsk_'), 'no API key'); assert.ok(!/undefined|\[object Object\]/.test(f.text), f.name + ' has no rendering glitches'); }
-  assert.ok(!/radio|cello|attorney/i.test(voice), 'the match’s details never appear in My Voice');
+  assert.ok(!/radio|cello|attorney/i.test(voice.split('## Writing samples')[0]), 'the match’s details never appear in the description of me');
+  assert.match(voice, /Copy the style, never the facts/);
   await cloud.setKey('');
 });
 

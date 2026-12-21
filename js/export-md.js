@@ -42,7 +42,7 @@ export function myVoiceMarkdown(profile, accountName = '') {
   const samples = allSamples(profile);
   if (samples.length) {
     const label = { pasted: 'a message I really wrote', sent: 'a message I sent', edited: 'my edit of a suggestion', liked: 'a suggestion I said sounds like me', scenario: 'how I answered a practice scenario' };
-    L.push('## Writing samples (match this voice)', '', 'These show how I actually write: vocabulary, rhythm, length and punctuation. They matter more than any description above.', '');
+    L.push('## Writing samples (match this voice)', '', 'These show how I actually write: vocabulary, rhythm, length and punctuation. They matter more than any description above. Some were sent to matches, so they may mention those people’s details: those details belong to them, not to me. Copy the style, never the facts.', '');
     for (const s of samples) {
       const scen = s.source === 'scenario' && QUESTION_INDEX.get(s.id) ? ` — scenario: “${QUESTION_INDEX.get(s.id).label}”` : '';
       L.push(`- _${label[s.source] || s.source}${scen}_`, '', quote(s.text).replace(/^/gm, '  '), '');

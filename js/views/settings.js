@@ -8,7 +8,6 @@ import { showRecoveryKey } from './auth.js';
 import { applyAppearance } from '../appearance.js';
 import { VERSION } from '../version.js';
 import { claudeExport } from '../export-md.js';
-import * as G from '../generate.js';
 
 let installPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
