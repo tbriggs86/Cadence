@@ -349,7 +349,7 @@ await test('a model discarded by the GPU is reloaded once and the request still 
   assert.equal(await llm.complete('hello'), 'recovered'); assert.equal(calls, 2);
   calls = 0;
   llm.setTestEngine(async () => { calls++; throw new Error('Device was lost'); });
-  await assert.rejects(llm.complete('hello'), /took back the memory/); assert.equal(calls, 2);
+  await assert.rejects(llm.complete('hello'), /stopped working twice[\s\S]*Details for support[\s\S]*Device was lost/); assert.equal(calls, 2);
   llm.setTestEngine(async () => { throw new Error('something else'); });
   await assert.rejects(llm.complete('hello'), /something else/);
 });

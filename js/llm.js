@@ -149,21 +149,27 @@ export async function install(key) {
     const cancelled = state.phase === 'idle';
     killWorker();
     if (cancelled) throw new CancelledError();
-    const msg = friendlyError(e);
+    const msg = friendlyError(e, state.phase === 'downloading' ? 'downloading' : 'loading the model');
     set({ phase: 'error', error: msg, detail: '' });
     throw new Error(msg);
   }
 }
 
-function friendlyError(e) {
+const detail = (e, stage) => {
+  const raw = String((e && (e.name && e.name !== 'Error' ? e.name + ': ' : '') + (e.message || e)) || e).replace(/\s+/g, ' ').trim();
+  return ` [Details for support — ${stage}: ${raw.slice(0, 260)}]`;
+};
+function friendlyError(e, stage = 'loading') {
   const m = String((e && e.message) || e);
-  if (GPU_LOST.test(m)) return 'The phone took back the memory the AI model was using. Close other apps and try again.';
-  if (/integrity/i.test(m)) return 'A downloaded model file did not match its expected fingerprint, so Cadence refused to load it. Remove the model and try again.';
-  if (/quota|storage/i.test(m)) return 'The browser ran out of storage space while saving the model.';
-  if (/out of memory|device.*lost|OOM|allocation/i.test(m)) return 'This device ran out of graphics memory loading the model. It cannot run this model.';
-  if (/fetch|network|Failed to load/i.test(m)) return 'The model download was interrupted. Check your connection and try again; the download resumes where it stopped.';
-  if (/WebGPU|shader-f16|adapter/i.test(m)) return 'This browser’s WebGPU support is not sufficient for this model. (' + m.slice(0, 140) + ')';
-  return m.slice(0, 300);
+  let msg = m.slice(0, 300);
+  if (GPU_LOST.test(m)) msg = 'The AI model stopped working while ' + stage + '.';
+  else if (/integrity/i.test(m)) msg = 'A downloaded model file did not match its expected fingerprint, so Cadence refused to load it. Remove the model and try again.';
+  else if (/quota|storage/i.test(m)) msg = 'The browser ran out of storage space while saving the model.';
+  else if (/out of memory|OOM|allocation/i.test(m)) msg = 'This device ran out of graphics memory loading the model.';
+  else if (/fetch|network|Failed to load/i.test(m)) msg = 'The model download was interrupted. Check your connection and try again; the download resumes where it stopped.';
+  else if (/WebGPU|shader-f16|adapter|requestDevice|limit/i.test(m)) msg = 'This browser’s WebGPU support did not accept what the model needs.';
+  else return msg + ` [${stage}]`; // unrecognised: the raw message is already the text
+  return msg + detail(e, stage);
 }
 
 /** Stop a download or model load in progress. Partial downloads stay cached and resume later. */
@@ -260,8 +266,8 @@ export function complete(prompt, opts = {}) {
       return out;
     } catch (e) {
       if (e instanceof CancelledError || isGpuLost(e)) throw e;
-      if (/context window|exceed/i.test(String(e.message))) throw new Error('There was too much context for this model to process at once.');
-      throw new Error(friendlyError(e));
+      if (/context window|exceed/i.test(String(e.message))) throw new Error('There was too much context for this model to process at once.' + detail(e, 'writing'));
+      throw new Error(friendlyError(e, 'writing'));
     } finally {
       if (engine) { try { await engine.resetChat(); } catch { /* engine may be gone */ } }
       if (state.phase === 'generating') set({ phase: engine ? 'ready' : 'idle' });
@@ -276,9 +282,9 @@ export function complete(prompt, opts = {}) {
         try { return await attempt(); } catch (e2) {
           if (!isGpuLost(e2)) throw e2;
           killWorker(); set({ phase: 'idle', loadedId: null });
-          throw new Error(wentHidden
+          throw new Error((wentHidden
             ? 'Cadence went into the background while it was writing, and the phone released the AI model. Keep Cadence open on screen until the suggestions appear, then try again.'
-            : 'The phone took back the memory the AI model needs, twice in a row. Close other apps (especially games, the camera and video apps), reopen Cadence, and try again.');
+            : 'The AI model stopped working twice in a row while writing.') + detail(e2, 'writing (second try; first: ' + String(e && e.message || e).slice(0, 120) + ')'));
         }
       }
     } finally {
