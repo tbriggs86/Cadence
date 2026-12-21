@@ -127,7 +127,7 @@ const GENERIC = [
 const AI_TELLS = [
   /i couldn(’|')?t help but notice/, /caught my (eye|attention)/, /i hope this (message )?finds you/, /i must say/,
   /intrigued by your profile/, /your profile (really )?stood out/, /\bdelve\b/, /\btapestry\b/, /as an ai/, /i came across your profile/,
-  /seems like (we|you) (have|share) (a lot|so much) in common/, /i(’|')?d love to (hear|know|learn) more about (you|that)\b/,
+  /seems like (we|you) (have|share) (a lot|so much) in common/, /i(’|')?d love to (hear|know|learn) more about (you|that)\b/, /i(’|')?d love to get to know you/, /^i notice(d)? that you(’|')?re listed as/,
 ];
 const PICKUP = [/are you a [a-z ]+\? because/, /did it hurt when you fell/, /is your (name|dad|father) /, /do you believe in love at first/, /must be (tired|a thief|an angel)/, /on a scale of 1 to 10/];
 const CLICHES = [/partner in crime/, /live(,)? laugh(,)? love/, /work hard(,)? play hard/, /good vibes/, /swept? (me|you) off/, /love at first (sight|swipe)/, /the one that got away/, /fluent in sarcasm/, /looking for my (person|other half)/, /netflix and chill/];
@@ -209,19 +209,27 @@ export const stripEmoji = (t) => t.replace(EMOJI, '').replace(EMOTICON, '$1').re
 
 // ---------- attribution ----------
 // Flags first-person claims that borrow a detail belonging only to the match.
-const CLAIM = /\b(i also|me too|same here|i(’|')?m also|as a fellow|fellow|i(’|')?ve (also |always |actually )?(been|done|had|visited|traveled|travelled|lived|played|run|climbed|read|seen|tried|made|restored|collected|painted)|i (really |totally |absolutely |genuinely |actually )?(love|adore|enjoy|play|collect|paint|garden|restore|run|climb|practice|speak|own|have|grew up|live|work|teach|study|ski|surf|sail|hike|bake|cook)|my (own |favou?rite )?[a-z]+)\b/i;
+const CLAIM = /\b(i also|me too|same here|i(’|')?m also|as a fellow|fellow|i(’|')?ve (also |always |actually )?(been|done|had|visited|traveled|travelled|lived|played|run|climbed|read|seen|tried|made|restored|collected|painted)|i (really |totally |absolutely |genuinely |actually |recently |just |also |once |finally )?(love|adore|enjoy|play|collect|paint|garden|restore|run|climb|practice|speak|own|have|grew up|live|work|teach|study|ski|surf|sail|hike|bake|cook|made|make|mix|brew|visited|traveled|travelled|went|won|beat)|my (own |favou?rite )?[a-z]+)\b/i;
 export function misattribution(text, matchOnlyStems, userStems) {
   for (const s of sentences(text)) {
     const m = s.match(CLAIM);
     if (!m) continue;
     const tail = s.slice(m.index); // the claim and what follows it in the sentence
-    const clause = tail.split(/[,;—–]| but | though | which | that you | because you /i)[0];
+    // When the sentence never addresses the other person, the whole remainder is about the
+    // sender ("I've been to some amazing places, and Italy takes the top spot"). When it does,
+    // only the clause containing the claim is attributed to the sender.
+    const addressesThem = /\b(you|your|yours)\b/i.test(s);
+    const clause = addressesThem ? tail.split(/[,;—–]| but | though | which | that you | because you /i)[0] : tail;
     for (const st of contentStems(clause)) {
       if (st.length > 3 && matchOnlyStems.has(st) && !userStems.has(st)) return { sentence: s, detail: st };
     }
   }
   return null;
 }
+
+// An opening message that asks the other person out before any conversation has happened.
+const PREMATURE_ASK = /\b(over|for|grab(bing)?|get) (a )?(coffee|drinks?|dinner|lunch)\b|\b(meet|meeting) (up|in person)\b|\bget to know you better\b|\b(want|like|love) to (go out|take you out|meet)\b/i;
+export const asksOutEarly = (t) => PREMATURE_ASK.test(t);
 
 // ---------- misc ----------
 export const estimateTokens = (text) => Math.ceil(String(text || '').length / 3.4);

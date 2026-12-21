@@ -70,6 +70,7 @@ export function checkDraft(text, c) {
   const mis = T.misattribution(text, c.matchOnly, c.userStems);
   if (mis) issues.push(`claimed something of ${c.name}’s as my own (“${mis.detail}”), which I never said about myself`);
 
+  if (c.mode === 'start' && T.asksOutEarly(text)) issues.push('asked them out in a first message instead of starting a conversation');
   if (c.sens === 'heavy' && !c.allowLevity && (T.hasLevity(text) || T.hasFlirt(text))) issues.push('used humor or flirtation in reply to something painful');
 
   const rep = T.findRepeat(text, c.history);
@@ -179,7 +180,7 @@ async function draftOne({ profile, match, mode, angle, anchors, guidance, params
   const c = qcContext(profile, match, {
     history: [...history, ...batch], sens,
     allowLevity: mode === 'custom' && /\b(humou?r|funny|joke|light|playful|laugh)\b/i.test(guidance),
-    noQuestion: angle === 'statement',
+    noQuestion: angle === 'statement', mode,
     minSpecific: mode === 'difficult' ? 0 : 1,
     anchorStems: T.stemSet(anchors.map((a) => a.text).join(' ')),
   });

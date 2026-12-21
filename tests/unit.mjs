@@ -65,6 +65,17 @@ await test('claiming the match’s hobby as the user’s own is caught; observin
 });
 
 // ---------- conversation parsing ----------
+await test('a borrowed experience in a sentence that never addresses them is caught', () => {
+  const matchOnly = T.stemSet('I have been to 32 countries and Italy is my favorite'); const user = T.stemSet('I run half marathons and cook Italian food');
+  assert.ok(T.misattribution('I’ve been to some amazing destinations, and Italy takes the top spot.', matchOnly, user));
+  assert.equal(T.misattribution('I’ve been running a lot lately, but your 32 countries put my travel to shame.', matchOnly, user), null);
+  const mo2 = T.stemSet('I make exceptional margaritas'); 
+  assert.ok(T.misattribution('I made an exceptional margarita the other night and wondered how your mind works.', mo2, user));
+});
+await test('an opening message that asks them out is flagged', () => {
+  assert.ok(T.asksOutEarly('I’d love to get to know you better over coffee.'));
+  assert.ok(!T.asksOutEarly('Thirty-two countries and Italy still wins. Was it the food or one afternoon?'));
+});
 await test('pasted conversation with speaker labels is parsed and attributed', () => {
   const m = V.parsePasted('Maya: I finally got the radio working!\nit picked up a jazz station\nMe: That is fantastic.\nYou: What station?\nDelivered\nMaya: KJZZ I think', 'Maya');
   assert.deepEqual(m.map((x) => x.who), ['them', 'me', 'me', 'them']);
