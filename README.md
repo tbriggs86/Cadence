@@ -5,7 +5,7 @@ A private, on-device writing consultant for dating conversations. Static web app
 ## How it works
 
 - **AI runs in the browser** on WebGPU through the vendored [WebLLM](https://github.com/mlc-ai/web-llm) runtime (`vendor/web-llm`). The user picks one model in Settings; Cadence never switches model and has no cloud or template fallback.
-- **Approved models** (`js/models.js`): OLMo 2 1B Instruct and OLMo 2 7B Instruct (Allen Institute for AI, Seattle; Apache 2.0) and Phi-4 mini Instruct (Microsoft, Redmond; MIT). The compiled runtime file for each is pinned by SHA-384 hash.
+- **Approved models** (`js/models.js`): OLMo 2 1B Instruct and OLMo 2 7B Instruct (Allen Institute for AI, Seattle; Apache 2.0), Phi-4 mini Instruct (Microsoft, Redmond; MIT) and Llama 3.2 1B Instruct (Meta, Menlo Park; Llama 3.2 Community License, which is free to use but not OSI open source; included because it is the only qualifying-origin model small enough for Safari's per-page memory cap on iPhone). The compiled runtime file for each is pinned by SHA-384 hash.
 - **Screenshots are read on-device** with Tesseract compiled to WebAssembly (`vendor/tesseract`, English data included).
 - **Storage** is IndexedDB, encrypted per account with AES-256-GCM. The data key is wrapped by a PBKDF2-SHA-256 (600,000 rounds) key from the passphrase and, separately, from a recovery key (`js/crypto.js`, `js/store.js`).
 - **Network**: the Content-Security-Policy in `index.html` allows connections only to this site, `huggingface.co`/`hf.co` (model weights) and `raw.githubusercontent.com` (model runtime). No analytics, no third-party scripts or fonts.
@@ -34,7 +34,8 @@ The automated tests replace the language model with a scripted stand-in, because
 
 | Model | Graphics memory | Realistic devices |
 |---|---|---|
-| OLMo 2 1B Instruct | ~1.8 GB | Recent phones with 8 GB RAM or more, tablets, any recent computer |
+| Llama 3.2 1B Instruct | ~0.9 GB | iPhone (fits Safari's ~1.5 GB per-page cap), Android, computers |
+| OLMo 2 1B Instruct | ~1.8 GB | Computers; Android phones with 8 GB RAM. Too large for Safari on iPhone |
 | Phi-4 mini Instruct | ~3.4 GB | Laptops and desktops |
 | OLMo 2 7B Instruct | ~6.5 GB | Dedicated GPU, or Apple silicon with 16 GB+ |
 
@@ -46,4 +47,4 @@ Cloud sync between devices; automatic photo understanding (photos are described 
 
 ## Third-party components
 
-WebLLM (Apache 2.0), Tesseract.js and tesseract.js-core (Apache 2.0), Tesseract English data (Apache 2.0), Fraunces and DM Sans (SIL Open Font License 1.1).
+Llama 3.2 is licensed under the Llama 3.2 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved; Built with Llama. WebLLM (Apache 2.0), Tesseract.js and tesseract.js-core (Apache 2.0), Tesseract English data (Apache 2.0), Fraunces and DM Sans (SIL Open Font License 1.1).

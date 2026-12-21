@@ -79,16 +79,19 @@ export function verdict(model, info, installed = false) {
     return { level: 'risky', reason: `Browser storage is tight: about ${model.downloadGB} GB is needed and ${info.freeGB.toFixed(1)} GB is available. If part of this model was downloaded earlier, only the rest is fetched and it may fit. If space runs out the download stops, keeps what it has, and nothing else is affected.` };
   }
   if (info.mobile) {
+    // Safari on iPhone caps one page at roughly 1.5 GB of memory (page plus model).
     if (v.vramMB > 2600) return { level: 'no', reason: `Needs about ${(v.vramMB / 1024).toFixed(1)} GB of graphics memory, more than phone and tablet browsers allow a page to use. Use a computer for this model.` };
+    if (info.ios && v.vramMB > 1300) return { level: 'no', reason: `Needs about ${(v.vramMB / 1024).toFixed(1)} GB of memory. Safari on iPhone and iPad stops a page at about 1.5 GB, so this model fails to load there. Use a smaller model on this device, or a computer.` };
+    if (v.vramMB <= 1200) return { level: 'ok', reason: `Needs about ${(v.vramMB / 1024).toFixed(1)} GB of memory, which fits within what phone browsers allow a page to use. Keep Cadence open on screen while it writes.` };
     if (info.memoryGB && info.memoryGB < 6) return { level: 'risky', reason: 'This device reports limited memory. The model may fail to load or the page may reload while it runs.' };
-    return { level: 'risky', reason: `Needs about ${(v.vramMB / 1024).toFixed(1)} GB of graphics memory. Recent phones with 8 GB of RAM or more are the realistic minimum; the only way to know for certain is to try it.` };
+    return { level: 'risky', reason: `Needs about ${(v.vramMB / 1024).toFixed(1)} GB of graphics memory, close to what phone browsers allow. It may fail to load.` };
   }
   if (v.vramMB > 6000) return { level: 'risky', reason: `Needs about ${(v.vramMB / 1024).toFixed(1)} GB of graphics memory: a dedicated GPU, or Apple silicon with 16 GB of memory or more.` };
   if (info.memoryGB && info.memoryGB < 8 && v.vramMB > 3000) return { level: 'risky', reason: 'This computer reports under 8 GB of memory, which may not be enough.' };
   return { level: 'ok', reason: `Needs about ${(v.vramMB / 1024).toFixed(1)} GB of graphics memory, which this kind of device normally has.` };
 }
 export function recommended(info) {
-  const order = info.mobile ? ['olmo2-1b'] : ['phi4-mini', 'olmo2-1b'];
+  const order = info.mobile ? ['llama32-1b', 'olmo2-1b'] : ['phi4-mini', 'olmo2-1b', 'llama32-1b'];
   for (const k of order) { const m = modelByKey(k); if (verdict(m, info).level !== 'no') return m; }
   return null;
 }

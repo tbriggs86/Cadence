@@ -1,12 +1,34 @@
 // Cadence — approved on-device language models.
-// Only models that are (1) released under an OSI-approved open-source licence and
-// (2) developed by a United States organisation are listed. Cadence never loads a model
+// Models are developed by a United States organisation and released under an OSI-approved
+// open-source licence, with one exception the owner chose deliberately: Llama 3.2 1B (Meta),
+// whose licence is free to use but is not OSI open source. It is listed because it is small
+// enough to fit inside the memory Safari allows one web page on an iPhone. Cadence never loads a model
 // that is not in this list and never switches model on its own: the user picks one.
 // `lib` is the compiled WebGPU runtime for the model; its SHA-384 hash is pinned so a
 // modified runtime file is refused. `lowVariant` is used when the GPU lacks 16-bit floats.
 const LIB = 'https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_87/base/';
 
 export const MODELS = [
+  {
+    key: 'llama32-1b',
+    name: 'Llama 3.2 1B Instruct',
+    developer: 'Meta',
+    origin: 'Menlo Park, California, USA',
+    license: 'Llama 3.2 Community License',
+    openSource: false,
+    licenseNote: 'Free to use, but not an OSI-approved open-source licence: Meta’s Acceptable Use Policy applies. Built with Llama.',
+    licenseUrl: 'https://www.llama.com/llama3_2/license/',
+    source: 'https://huggingface.co/meta-llama/Llama-3.2-1B-Instruct',
+    params: '1.2 billion',
+    tier: 'phone',
+    quality: 'Basic, similar to OLMo 2 1B. Small enough to run inside an iPhone’s browser.',
+    downloadGB: 0.7,
+    variants: {
+      f16: { id: 'Llama-3.2-1B-Instruct-q4f16_1-MLC', vramMB: 879, lib: LIB + 'Llama-3.2-1B-Instruct-q4f16_1_cs1k-webgpu.wasm', sri: 'sha384-OufJJdMAPQemL9sidEFqD0l1JJJfhpH0A+GZ8zURnObRDl1rs4FLMpl4sylOoLyu' },
+      f32: { id: 'Llama-3.2-1B-Instruct-q4f32_1-MLC', vramMB: 1129, lib: LIB + 'Llama-3.2-1B-Instruct-q4f32_1_cs1k-webgpu.wasm', sri: 'sha384-il5WouqHfIeogDxN/VBQoN24XWEOMfWt/KX3gWkXdfoX6wwt3VfssZ9sDcgv2pzL' },
+    },
+    context: 4096,
+  },
   {
     key: 'olmo2-1b',
     name: 'OLMo 2 1B Instruct',
@@ -16,7 +38,7 @@ export const MODELS = [
     source: 'https://huggingface.co/allenai/OLMo-2-0425-1B-Instruct',
     params: '1.5 billion',
     tier: 'phone',
-    quality: 'Basic. Follows simple instructions; needs the most help from Cadence’s quality checks.',
+    quality: 'Basic. Follows simple instructions. Too large for an iPhone’s browser; works on computers.',
     downloadGB: 0.9,
     variants: {
       f16: { id: 'OLMo-2-0425-1B-Instruct-q4f16_1-MLC', vramMB: 1777, lib: LIB + 'OLMo-2-0425-1B-Instruct-q4f16_1_cs1k-webgpu.wasm', sri: 'sha384-9lCvEprizVSLcvx6o+cEoicpWIfzNMofBf8xEbiPDoIDU69tWQqjyBsk21FuOw5H' },

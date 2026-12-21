@@ -36,6 +36,7 @@ async function modelSection(box) {
         rec && rec.key === m.key ? h('span', { class: 'badge accent' }, 'Suggested for this device') : null,
         active && (s.phase === 'ready' || s.phase === 'generating') ? h('span', { class: 'badge sent' }, 'Loaded') : installed[m.key] ? h('span', { class: 'badge' }, 'Installed') : null)),
       h('p', { class: 'muted small' }, `${m.developer}, ${m.origin} · ${m.license} licence · ${m.params} parameters · about ${m.downloadGB} GB download`),
+      m.openSource === false ? h('p', { class: 'small verdict risky' }, icon('info', 16), h('span', null, m.licenseNote, ' ', h('a', { href: m.licenseUrl, target: '_blank', rel: 'noopener' }, 'Licence'))) : null,
       h('p', { class: 'small' }, m.quality),
       h('p', { class: 'small verdict ' + vd.level }, icon(vd.level === 'ok' ? 'check' : 'info', 16), h('span', null, vd.reason)));
     if (busyHere || (s.phase === 'downloading' && llm.state.pendingKey === m.key)) {
@@ -57,7 +58,7 @@ async function modelSection(box) {
       card.append(row);
     }
     if (active && s.phase === 'error') card.append(h('div', { class: 'notice warn' }, icon('info', 18), h('span', null, s.error)));
-    card.append(h('details', { class: 'small' }, h('summary', null, 'Provenance and verification'), h('p', null, `Developed by ${m.developer} in ${m.origin}. Released under the ${m.license} licence, an OSI-approved open-source licence. Original model: `, h('a', { href: m.source, target: '_blank', rel: 'noopener' }, m.source.replace('https://', '')), '. The browser-ready conversion is published by the MLC project. Cadence pins the SHA-384 fingerprint of the compiled runtime file and refuses to load it if it differs; the weight files are fetched over HTTPS from Hugging Face.')));
+    card.append(h('details', { class: 'small' }, h('summary', null, 'Provenance and verification'), h('p', null, `Developed by ${m.developer} in ${m.origin}. Released under the ${m.license}${m.openSource === false ? ', which is free to use but not an OSI-approved open-source licence' : ' licence, an OSI-approved open-source licence'}. Original model: `, h('a', { href: m.source, target: '_blank', rel: 'noopener' }, m.source.replace('https://', '')), '. The browser-ready conversion is published by the MLC project. Cadence pins the SHA-384 fingerprint of the compiled runtime file and refuses to load it if it differs; the weight files are fetched over HTTPS from Hugging Face.')));
     box.append(card);
   }
   const profile = G.getProfile();
@@ -65,7 +66,7 @@ async function modelSection(box) {
   const judge = h('input', { type: 'checkbox', checked: G.reviewEnabled(profile), onChange: async (e) => { const p = G.getProfile(); p.options = { ...(p.options || {}), [key]: e.target.checked }; await G.saveProfile(p); } });
   box.append(h('label', { class: 'check card' }, judge, h('span', null, h('strong', null, 'Second-opinion review. '), 'After drafting, the model re-reads its own suggestions and rewrites any it judges generic or unnatural. Better results, but slower.', info.mobile ? ' Off by default on phones, where Cadence also writes three suggestions instead of four to keep each run short.' : '', ' The rule-based checks always run.')));
   if (info.mobile) box.append(h('p', { class: 'muted small' }, llm.screenWakeSupported() ? 'Cadence keeps the screen on while it writes. Stay in the app until the suggestions appear: leaving it can make the phone release the AI model.' : 'Keep Cadence open on screen while it writes. If the screen locks or you switch apps, the phone can release the AI model.'));
-  box.append(h('p', { class: 'muted small' }, 'Only models that are open source under an OSI-approved licence and developed by a US organisation are offered. Cadence never changes model on its own and has no cloud fallback.'));
+  box.append(h('p', { class: 'muted small' }, 'Every model offered is developed by a US organisation. All are open source under an OSI-approved licence except Llama 3.2 1B, which is free to use under Meta’s own licence and is offered because it fits in an iPhone’s browser. Cadence never changes model on its own and has no cloud fallback.'));
 }
 
 export function render(root) {
@@ -170,5 +171,5 @@ export function render(root) {
     h('p', null, h('strong', null, 'If you lose your device or passphrase. '), 'A lost device takes its data with it unless you made a backup. A forgotten passphrase can be reset with your recovery key. If both are lost, the data cannot be recovered by anyone, by design.'),
     h('p', null, h('strong', null, 'Browser storage can be cleared. '), 'Clearing site data, or a browser reclaiming space, erases accounts and downloaded models. Cadence asks the browser to protect its storage, and an encrypted backup is the reliable safeguard.'),
     h('p', null, h('strong', null, 'Other people’s information. '), 'Profiles and messages you add belong to real people. Keep them private, and delete a match’s data when you no longer need it.')));
-  root.append(h('p', { class: 'muted small center pad' }, `Cadence version ${VERSION} · open-source components: WebLLM (Apache 2.0), Tesseract.js (Apache 2.0), Fraunces and DM Sans (SIL OFL).`));
+  root.append(h('p', { class: 'muted small center pad' }, `Cadence version ${VERSION} · open-source components: WebLLM (Apache 2.0), Tesseract.js (Apache 2.0), Fraunces and DM Sans (SIL OFL). Built with Llama (when Llama 3.2 is used).`));
 }
