@@ -188,7 +188,7 @@ async function draftOne({ profile, match, mode, angle, anchors, guidance, params
   const rejected = [];
   for (let attempt = 0; attempt < (light() ? 2 : 3); attempt++) {
     if (onStatus) onStatus(attempt ? `${label}: rewriting (quality check failed)…` : `${label}: drafting…`);
-    const prompt = X.draftPrompt({ profile, match, mode, angle, anchors, guidance, params, sens, tier: tier(), feedback, avoid: [...batch, ...history].slice(0, 10) });
+    const prompt = X.draftPrompt({ profile, match, mode, angle, anchors, guidance, params, sens, tier: tier(), feedback, avoid: [...batch, ...history].slice(0, 10), maxTokens: llm.promptRoom(200) });
     const raw = await llm.complete(prompt, { temperature: 0.85 + attempt * 0.1, max_tokens: 200 });
     const { text, why } = parseDraft(raw);
     const res = checkDraft(text, c);
@@ -255,7 +255,7 @@ export async function generateBatch({ matchId, mode, guidance = '', params = {},
         const fb = !v.specific ? 'could have been sent to almost anyone' : 'did not sound like something a person would really text';
         onEvent({ type: 'status', text: `Suggestion ${i + 1}: improving after review…` });
         const c = qcContext(profile, match, { history: [...history, ...batchTexts.filter((t) => t !== recs[i].text)], sens, noQuestion: recs[i].angle === 'statement', anchorStems: T.stemSet(recs[i].anchors.join(' ')) });
-        const raw = await llm.complete(X.draftPrompt({ profile, match, mode, angle: recs[i].angle, anchors: anchorsOf.get(recs[i].id) || [], guidance, params, sens, tier: tier(), feedback: fb, avoid: batchTexts }), { temperature: 0.9, max_tokens: 200 });
+        const raw = await llm.complete(X.draftPrompt({ profile, match, mode, angle: recs[i].angle, anchors: anchorsOf.get(recs[i].id) || [], guidance, params, sens, tier: tier(), feedback: fb, avoid: batchTexts, maxTokens: llm.promptRoom(200) }), { temperature: 0.9, max_tokens: 200 });
         const p = parseDraft(raw);
         const res = checkDraft(p.text, c);
         if (res.ok) {
@@ -368,7 +368,7 @@ export async function enhance(recId, { chips = [], text = '', current = null, on
   let feedback = null, last = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     onStatus(attempt ? 'Rewriting (quality check failed)…' : 'Enhancing…');
-    const raw = await llm.complete(X.enhancePrompt({ profile, match, current: base, request, others, objective: `${mode.label}${rec.guidance ? ' — ' + rec.guidance : ''}`, tier: tier(), feedback }), { temperature: 0.75 + attempt * 0.1, max_tokens: 220 });
+    const raw = await llm.complete(X.enhancePrompt({ profile, match, current: base, request, others, objective: `${mode.label}${rec.guidance ? ' — ' + rec.guidance : ''}`, tier: tier(), feedback, maxTokens: llm.promptRoom(220) }), { temperature: 0.75 + attempt * 0.1, max_tokens: 220 });
     const p = parseDraft(raw);
     const res = checkDraft(p.text, c);
     const issues = res.issues.filter((i) => !/did not refer|ignored the detail/.test(i));
@@ -548,7 +548,7 @@ export async function consult({ matchId = null, question, onToken }) {
   const match = matchId ? store.get('match', matchId) : null;
   const key = matchId || 'general';
   const thread = store.get('consult', key) || { id: key, turns: [] };
-  const answer = (await llm.complete(X.consultPrompt({ profile, match, question, tier: tier(), history: thread.turns, stats: match ? statsText(match.messages || [], match.name || 'They') : '' }), { temperature: 0.5, max_tokens: 320, onToken })).trim();
+  const answer = (await llm.complete(X.consultPrompt({ profile, match, question, tier: tier(), history: thread.turns, stats: match ? statsText(match.messages || [], match.name || 'They') : '', maxTokens: llm.promptRoom(320) }), { temperature: 0.5, max_tokens: 320, onToken })).trim();
   thread.turns.push({ q: question, a: answer, at: Date.now() });
   await store.put('consult', thread);
   return answer;

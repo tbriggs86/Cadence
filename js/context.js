@@ -1,7 +1,7 @@
 // Cadence — builds the prompts. Everything the model sees is assembled here from the
 // user's own profile, the match's stored details and the conversation, within a size budget
 // suited to a small on-device model.
-import { clip, contentStems, stemSet, questions, sensitivity } from './text.js';
+import { clip, contentStems, stemSet, questions, sensitivity, estimateTokens } from './text.js';
 import { voiceParts, restrictionIds, lengthLimit } from './onboarding.js';
 import { ANGLES, EXAMPLES, modeById } from './modes.js';
 import { RESTRICTIONS } from './text.js';
@@ -9,10 +9,28 @@ import { RESTRICTIONS } from './text.js';
 export const RECENT_MESSAGES = 12;
 
 /** Character budgets by model tier. Smaller models and phones get tighter prompts. */
-export function budgets(tier) {
-  if (tier === 'phone') return { voice: 800, samples: 500, match: 800, convo: 1100, avoid: 350, example: true };
-  if (tier === 'workstation') return { voice: 1800, samples: 1100, match: 1800, convo: 3200, avoid: 600, example: true };
-  return { voice: 1400, samples: 900, match: 1500, convo: 2600, avoid: 500, example: true };
+export function budgets(tier, scale = 1) {
+  const b = tier === 'phone' ? { voice: 650, samples: 420, match: 650, convo: 900, avoid: 260, example: false }
+    : tier === 'workstation' ? { voice: 1800, samples: 1100, match: 1800, convo: 3200, avoid: 600, example: true }
+    : { voice: 1400, samples: 900, match: 1500, convo: 2600, avoid: 500, example: true };
+  if (scale === 1) return b;
+  const out = { ...b };
+  for (const k of ['voice', 'samples', 'match', 'convo', 'avoid']) out[k] = Math.round(b[k] * scale);
+  if (scale < 0.8) out.example = false;
+  return out;
+}
+
+/**
+ * Build a prompt, shrinking the context sections until it fits `maxTokens` (estimated
+ * conservatively). Used so a phone can run with a small, memory-saving context window.
+ */
+export function fit(build, maxTokens) {
+  let p = '';
+  for (const scale of [1, 0.8, 0.65, 0.5, 0.38]) {
+    p = build(scale);
+    if (!maxTokens || estimateTokens(p) <= maxTokens) return p;
+  }
+  return p;
 }
 
 const SAMPLE_RANK = { sent: 0, edited: 1, liked: 2, pasted: 3, scenario: 4 };
@@ -145,7 +163,8 @@ export function askedQuestions(match) {
  * d: { profile, match, mode, angle, anchors:[{id?, text}], guidance, params, avoid:[text], tier, feedback, sens }
  */
 export function draftPrompt(d) {
-  const b = budgets(d.tier);
+  if (d.maxTokens && !d.scale) return fit((scale) => draftPrompt({ ...d, scale, maxTokens: 0 }), d.maxTokens);
+  const b = budgets(d.tier, d.scale || 1);
   const name = d.match.name || 'my match';
   const mode = modeById(d.mode);
   const angle = ANGLES[d.angle] || ANGLES.natural;
@@ -200,7 +219,8 @@ export function draftPrompt(d) {
 }
 
 export function enhancePrompt(d) {
-  const b = budgets(d.tier);
+  if (d.maxTokens && !d.scale) return fit((scale) => enhancePrompt({ ...d, scale, maxTokens: 0 }), d.maxTokens);
+  const b = budgets(d.tier, d.scale || 1);
   const name = d.match ? d.match.name || 'my match' : 'my match';
   const { list: never, extra: neverExtra } = restrictionLines(d.profile);
   const P = [];
@@ -274,8 +294,9 @@ export function voiceSummaryPrompt(profile) {
   ].filter(Boolean).join('\n\n');
 }
 
-export function consultPrompt({ profile, match, question, stats, history, tier }) {
-  const b = budgets(tier);
+export function consultPrompt({ profile, match, question, stats, history, tier, maxTokens, scale }) {
+  if (maxTokens && !scale) return fit((sc) => consultPrompt({ profile, match, question, stats, history, tier, scale: sc }), maxTokens);
+  const b = budgets(tier, scale || 1);
   const name = match ? match.name || 'my match' : null;
   const P = ['You are Cadence, a thoughtful, candid dating-communication coach. Answer my question.'];
   P.push(`ABOUT ME\n${voiceCard(profile, Math.floor(b.voice * 0.7))}`);

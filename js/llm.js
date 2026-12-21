@@ -295,9 +295,11 @@ export function cancel() {
 
 export const isReady = () => !!testEngine || state.phase === 'ready' || state.phase === 'generating';
 export const hasModel = () => !!testEngine || !!state.selectedKey;
-// Phones get a smaller context window: it reserves less memory (about 128 MB less for the 1B model),
-// and the phone-sized prompts never need more than about 2,600 tokens.
-export const contextFor = (model, info) => (info && info.mobile && model.tier === 'phone' ? 3072 : model.context);
+// Phones get a 2,048-token context window. Safari on iPhone caps the memory one page may use, and a
+// smaller window reserves about 256 MB less for the 1B model. Prompts are shrunk to fit (context.fit).
+export const contextFor = (model, info) => (info && info.mobile && model.tier === 'phone' ? 2048 : model.context);
+/** Largest prompt (in estimated tokens) that leaves room for `outputTokens` of reply. */
+export const promptRoom = (outputTokens) => contextBudget() - outputTokens - 48;
 export const contextBudget = () => { const m = modelByKey(state.selectedKey); return m ? contextFor(m, deviceInfo) : 4096; };
 export const onPhone = () => !!(deviceInfo && deviceInfo.mobile);
 export const currentModel = () => modelByKey(state.selectedKey);
