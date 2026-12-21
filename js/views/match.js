@@ -9,6 +9,7 @@ import { userLifeText } from '../onboarding.js';
 import { questions } from '../text.js';
 import { h, btn, icon, toast, sheet, textarea, chips, field, empty, confirmDialog, go, ago, initials, clear } from '../ui.js';
 import { recCard, modelGate } from './recs.js';
+import { VERSION } from '../version.js';
 import { openImport, openShot } from './import.js';
 
 export const PLATFORMS = ['Hinge', 'Bumble', 'Tinder', 'Match', 'Facebook Dating', 'Coffee Meets Bagel', 'OkCupid', 'Instagram', 'WhatsApp', 'iMessage', 'Text messages', 'Other'];
@@ -139,7 +140,7 @@ function composeTab(pane, match) {
       st.explanation = out.explanation || ''; st.discarded = out.discarded || [];
       st.shown = out.recs.map((r) => r.id);
     } catch (e) {
-      if (e instanceof llm.CancelledError) toast('Stopped'); else { st.explanation = e.message || String(e); }
+      if (e instanceof llm.CancelledError) toast('Stopped'); else { st.explanation = `${e.message || String(e)} (Cadence ${VERSION})`; }
     } finally {
       job = null;
       if (pane.isConnected) redraw();

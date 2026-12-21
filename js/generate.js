@@ -13,6 +13,11 @@ import { modelByKey } from './models.js';
 export const getProfile = () => store.get('profile', 'me') || emptyProfile();
 export const saveProfile = (p) => store.put('profile', { ...p, id: 'me' });
 const tier = () => { const m = modelByKey(llm.state.selectedKey); return m ? m.tier : 'computer'; };
+// On a phone the small model is slow, and long runs are more likely to be interrupted, so
+// Cadence writes three suggestions instead of four, allows one rewrite instead of two,
+// and runs the second-opinion review only if the user switched it on for this device.
+const light = () => llm.onPhone();
+export const reviewEnabled = (profile) => (light() ? !!(profile.options && profile.options.judgePhone) : !(profile.options && profile.options.judge === false));
 
 // ---------- parsing model output ----------
 export function parseDraft(raw) {
@@ -181,7 +186,7 @@ async function draftOne({ profile, match, mode, angle, anchors, guidance, params
   if (mode === 'difficult' || mode === 'afterdate' || mode === 'custom') c.knowledge += '\n' + guidance + '\n' + (params.date || '');
   let feedback = null;
   const rejected = [];
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < (light() ? 2 : 3); attempt++) {
     if (onStatus) onStatus(attempt ? `${label}: rewriting (quality check failed)…` : `${label}: drafting…`);
     const prompt = X.draftPrompt({ profile, match, mode, angle, anchors, guidance, params, sens, tier: tier(), feedback, avoid: [...batch, ...history].slice(0, 10) });
     const raw = await llm.complete(prompt, { temperature: 0.85 + attempt * 0.1, max_tokens: 200 });
@@ -212,6 +217,7 @@ export async function generateBatch({ matchId, mode, guidance = '', params = {},
     try { match = await updateMemory(matchId); } catch (e) { if (e instanceof llm.CancelledError) throw e; }
   }
 
+  if (light() && !single) count = Math.min(count, 3);
   const earlier = store.all('rec').filter((r) => r.matchId === matchId && r.mode === mode).length;
   const nFacts = (match.facts || []).length;
   const hasConvo = (match.messages || []).some((m) => m.who === 'them');
@@ -237,7 +243,7 @@ export async function generateBatch({ matchId, mode, guidance = '', params = {},
   }
 
   // Second opinion from the model itself.
-  if (recs.length && profile.options && profile.options.judge !== false) {
+  if (recs.length && reviewEnabled(profile)) {
     onEvent({ type: 'status', text: 'Reviewing the drafts…' });
     try {
       const verdicts = parseJudge(await llm.complete(X.judgePrompt(match, recs.map((r) => r.text)), { temperature: 0.1, max_tokens: 20 * recs.length + 20 }), recs.length);

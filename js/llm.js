@@ -139,7 +139,7 @@ export async function install(key) {
         const loading = /cache|shader|Loading model from|Finish/i.test(p.text || '') && !/Fetching/i.test(p.text || '');
         set({ phase: loading ? 'loading' : 'downloading', progress: p.progress || 0, detail: p.text || '' });
       },
-    }, { context_window_size: model.context });
+    }, { context_window_size: contextFor(model, info) });
     await device.set('modelKey', key);
     set({ selectedKey: key, phase: 'ready', progress: 1, detail: '', loadedId: variant.id, error: null });
   } catch (e) {
@@ -193,6 +193,26 @@ export async function ensureReady() {
 // ---------- generation ----------
 let chain = Promise.resolve();
 let cancelFlag = false;
+let running = 0;
+let wentHidden = false;
+
+// Keep the screen on while the model writes. On a phone, an auto-locked screen suspends the
+// page and the system then reclaims the GPU memory the model was using.
+let wakeLock = null, wakeTimer = null;
+async function holdScreen() {
+  clearTimeout(wakeTimer);
+  if (wakeLock || !navigator.wakeLock || document.hidden) return;
+  try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch { /* unsupported or refused */ }
+}
+function letScreenSleep() {
+  clearTimeout(wakeTimer);
+  wakeTimer = setTimeout(() => { if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } }, 4000);
+}
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+  if (document.hidden && running) wentHidden = true;
+  if (!document.hidden && running) holdScreen();
+});
+export const screenWakeSupported = () => typeof navigator !== 'undefined' && !!navigator.wakeLock;
 
 /**
  * Run one completion. `prompt` is the full instruction text. Calls are serialised.
@@ -245,14 +265,22 @@ export function complete(prompt, opts = {}) {
     }
   };
   const run = async () => {
-    try { return await attempt(); } catch (e) {
-      if (!isGpuLost(e)) throw e;
-      killWorker(); set({ phase: 'idle', loadedId: null, detail: 'Reloading the AI model…' });
-      try { return await attempt(); } catch (e2) {
-        if (!isGpuLost(e2)) throw e2;
-        killWorker(); set({ phase: 'idle', loadedId: null });
-        throw new Error('The phone took back the memory the AI model needs, twice in a row. Close other apps, keep Cadence open on screen while it writes, and try again.');
+    running++; holdScreen();
+    try {
+      try { return await attempt(); } catch (e) {
+        if (!isGpuLost(e)) throw e;
+        killWorker(); set({ phase: 'idle', loadedId: null, detail: 'Reloading the AI model…' });
+        try { return await attempt(); } catch (e2) {
+          if (!isGpuLost(e2)) throw e2;
+          killWorker(); set({ phase: 'idle', loadedId: null });
+          throw new Error(wentHidden
+            ? 'Cadence went into the background while it was writing, and the phone released the AI model. Keep Cadence open on screen until the suggestions appear, then try again.'
+            : 'The phone took back the memory the AI model needs, twice in a row. Close other apps (especially games, the camera and video apps), reopen Cadence, and try again.');
+        }
       }
+    } finally {
+      running--;
+      if (!running) { letScreenSleep(); wentHidden = false; }
     }
   };
   const p = chain.then(run, run);
@@ -267,6 +295,10 @@ export function cancel() {
 
 export const isReady = () => !!testEngine || state.phase === 'ready' || state.phase === 'generating';
 export const hasModel = () => !!testEngine || !!state.selectedKey;
-export const contextBudget = () => { const m = modelByKey(state.selectedKey); return m ? m.context : 4096; };
+// Phones get a smaller context window: it reserves less memory (about 128 MB less for the 1B model),
+// and the phone-sized prompts never need more than about 2,600 tokens.
+export const contextFor = (model, info) => (info && info.mobile && model.tier === 'phone' ? 3072 : model.context);
+export const contextBudget = () => { const m = modelByKey(state.selectedKey); return m ? contextFor(m, deviceInfo) : 4096; };
+export const onPhone = () => !!(deviceInfo && deviceInfo.mobile);
 export const currentModel = () => modelByKey(state.selectedKey);
 export { MODELS };

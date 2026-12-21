@@ -6,6 +6,7 @@ import { MODELS } from '../models.js';
 import { h, btn, icon, toast, sheet, field, chips, clear, confirmDialog, download, go } from '../ui.js';
 import { showRecoveryKey } from './auth.js';
 import { applyAppearance } from '../appearance.js';
+import { VERSION } from '../version.js';
 
 let installPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
@@ -60,8 +61,10 @@ async function modelSection(box) {
     box.append(card);
   }
   const profile = G.getProfile();
-  const judge = h('input', { type: 'checkbox', checked: profile.options ? profile.options.judge !== false : true, onChange: async (e) => { const p = G.getProfile(); p.options = { ...(p.options || {}), judge: e.target.checked }; await G.saveProfile(p); } });
-  box.append(h('label', { class: 'check card' }, judge, h('span', null, h('strong', null, 'Second-opinion review. '), 'After drafting, the model re-reads its own suggestions and rewrites any it judges generic or unnatural. Better results, somewhat slower. The rule-based checks always run.')));
+  const key = info.mobile ? 'judgePhone' : 'judge';
+  const judge = h('input', { type: 'checkbox', checked: G.reviewEnabled(profile), onChange: async (e) => { const p = G.getProfile(); p.options = { ...(p.options || {}), [key]: e.target.checked }; await G.saveProfile(p); } });
+  box.append(h('label', { class: 'check card' }, judge, h('span', null, h('strong', null, 'Second-opinion review. '), 'After drafting, the model re-reads its own suggestions and rewrites any it judges generic or unnatural. Better results, but slower.', info.mobile ? ' Off by default on phones, where Cadence also writes three suggestions instead of four to keep each run short.' : '', ' The rule-based checks always run.')));
+  if (info.mobile) box.append(h('p', { class: 'muted small' }, llm.screenWakeSupported() ? 'Cadence keeps the screen on while it writes. Stay in the app until the suggestions appear: leaving it can make the phone release the AI model.' : 'Keep Cadence open on screen while it writes. If the screen locks or you switch apps, the phone can release the AI model.'));
   box.append(h('p', { class: 'muted small' }, 'Only models that are open source under an OSI-approved licence and developed by a US organisation are offered. Cadence never changes model on its own and has no cloud fallback.'));
 }
 
@@ -167,5 +170,5 @@ export function render(root) {
     h('p', null, h('strong', null, 'If you lose your device or passphrase. '), 'A lost device takes its data with it unless you made a backup. A forgotten passphrase can be reset with your recovery key. If both are lost, the data cannot be recovered by anyone, by design.'),
     h('p', null, h('strong', null, 'Browser storage can be cleared. '), 'Clearing site data, or a browser reclaiming space, erases accounts and downloaded models. Cadence asks the browser to protect its storage, and an encrypted backup is the reliable safeguard.'),
     h('p', null, h('strong', null, 'Other people’s information. '), 'Profiles and messages you add belong to real people. Keep them private, and delete a match’s data when you no longer need it.')));
-  root.append(h('p', { class: 'muted small center pad' }, 'Cadence · open-source components: WebLLM (Apache 2.0), Tesseract.js (Apache 2.0), Fraunces and DM Sans (SIL OFL).'));
+  root.append(h('p', { class: 'muted small center pad' }, `Cadence version ${VERSION} · open-source components: WebLLM (Apache 2.0), Tesseract.js (Apache 2.0), Fraunces and DM Sans (SIL OFL).`));
 }
