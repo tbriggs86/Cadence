@@ -365,6 +365,36 @@ await test('a model discarded by the GPU is reloaded once and the request still 
   await assert.rejects(llm.complete('hello'), /something else/);
 });
 
+await test('Groq: key format, streaming, per-minute wait, daily limit, and keys stay out of exports', async () => {
+  const cloud = await import('../js/cloud.js');
+  await assert.rejects(cloud.setKey('sk-not-groq'), /start with “gsk_”/);
+  await cloud.setKey('gsk_' + 'a'.repeat(40));
+  assert.ok(cloud.hasKey());
+  assert.ok(!JSON.stringify(store.exportData()).includes('gsk_'), 'API key must not be exported');
+  const sse = (parts) => new Response(new ReadableStream({ start(c) { for (const p of parts) c.enqueue(new TextEncoder().encode(p)); c.close(); } }), { status: 200 });
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push(JSON.parse(init.body));
+    if (calls.length === 1) return new Response(JSON.stringify({ error: { message: 'Rate limit reached ... tokens per minute (TPM). Please try again in 0.2s.' } }), { status: 429 });
+    if (calls.length === 2) return new Response(JSON.stringify({ error: { message: 'include_reasoning is not supported' } }), { status: 400 });
+    return sse(['data: {"choices":[{"delta":{"content":"MESSAGE: Hel"}}]}\n', 'data: {"choices":[{"delta":{"content":"lo there"}}]}\n\ndata: [DONE]\n']);
+  };
+  const waits = [];
+  try {
+    const out = await cloud.chat('prompt', { max_tokens: 100, onWait: (s) => waits.push(s) });
+    assert.equal(out, 'MESSAGE: Hello there');
+    assert.equal(waits.length, 1);
+    assert.equal(calls[0].model, 'openai/gpt-oss-120b'); assert.equal(calls[0].reasoning_effort, 'low');
+    assert.equal(calls[2].reasoning_effort, undefined, 'optional reasoning parameters dropped after a 400 about them');
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: { message: 'Rate limit reached for model in organization on tokens per day (TPD): Limit 200000' } }), { status: 429 });
+    await assert.rejects(cloud.chat('p'), /today’s free Groq allowance/);
+    globalThis.fetch = async () => new Response('{"error":{"message":"Invalid API Key"}}', { status: 401 });
+    await assert.rejects(cloud.chat('p'), /rejected your API key/);
+  } finally { globalThis.fetch = realFetch; await cloud.setKey(''); }
+  assert.ok(!cloud.hasKey());
+});
+
 await test('deleting the account removes every record', async () => {
   const id = store.currentAccount().id;
   await store.deleteAccount(id);

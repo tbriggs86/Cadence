@@ -1,9 +1,9 @@
 // Cadence service worker: makes the app shell available offline.
 // It only ever serves this site's own files. Model files are cached separately by the AI runtime.
-const VERSION = 'cadence-v8';
+const VERSION = 'cadence-v9';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'vendor/fonts/fraunces-latin-wght-normal.woff2', 'vendor/fonts/fraunces-latin-wght-italic.woff2', 'vendor/fonts/dm-sans-latin-wght-normal.woff2',
-  'js/main.js', 'js/ui.js', 'js/store.js', 'js/crypto.js', 'js/llm.js', 'js/llm-worker.js', 'js/models.js', 'js/text.js', 'js/context.js', 'js/convo.js', 'js/generate.js', 'js/modes.js', 'js/onboarding.js', 'js/ocr.js', 'js/appearance.js', 'js/version.js',
+  'js/main.js', 'js/ui.js', 'js/store.js', 'js/crypto.js', 'js/llm.js', 'js/llm-worker.js', 'js/models.js', 'js/text.js', 'js/context.js', 'js/convo.js', 'js/generate.js', 'js/modes.js', 'js/onboarding.js', 'js/ocr.js', 'js/appearance.js', 'js/version.js', 'js/cloud.js',
   'js/views/auth.js', 'js/views/pages.js', 'js/views/match.js', 'js/views/recs.js', 'js/views/import.js', 'js/views/voice.js', 'js/views/settings.js'];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });

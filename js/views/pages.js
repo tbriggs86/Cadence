@@ -32,7 +32,7 @@ export function modelStatusCard() {
   const m = llm.currentModel();
   const label = s.phase === 'ready' || s.phase === 'generating' ? 'Ready' : s.phase === 'downloading' ? `Downloading ${Math.round(s.progress * 100)}%` : s.phase === 'loading' ? 'Loading…' : s.phase === 'error' ? 'Needs attention' : m ? 'Installed · loads when needed' : 'Not installed';
   return h('a', { class: 'card model-card ' + (m ? s.phase : 'none'), href: '#settings' },
-    h('div', { class: 'dot' }), h('div', { class: 'grow' }, h('strong', null, m ? m.name : 'On-device AI model'), h('div', { class: 'muted small' }, m ? `${label} · runs on this device` : 'Required before Cadence can write. Tap to set up.')), icon('right', 18));
+    h('div', { class: 'dot' }), h('div', { class: 'grow' }, h('strong', null, m ? m.name : 'On-device AI model'), h('div', { class: 'muted small' }, m ? `${m.cloud ? (llm.hasModel() ? 'Ready' : 'Needs your Groq key') + ' · runs on Groq’s servers' : label + ' · runs on this device'}` : 'Required before Cadence can write. Tap to set up.')), icon('right', 18));
 }
 
 export function home(root) {

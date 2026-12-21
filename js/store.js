@@ -220,7 +220,7 @@ export async function delBlob(kind, id) {
 export function exportData() {
   const s = need();
   const data = {};
-  for (const [kind, m] of s.cache) data[kind] = Array.from(m.values());
+  for (const [kind, m] of s.cache) if (kind !== 'secret') data[kind] = Array.from(m.values()); // API keys never leave in exports
   return { format: 'cadence-export', version: 1, exportedAt: new Date().toISOString(), account: s.account.name, data: structuredClone(data) };
 }
 export async function importData(file) {

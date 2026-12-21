@@ -2,7 +2,7 @@
 import * as store from '../store.js';
 import * as llm from '../llm.js';
 import * as G from '../generate.js';
-import { MODELS } from '../models.js';
+import { MODELS, CLOUD_MODEL } from '../models.js';
 import { h, btn, icon, toast, sheet, field, chips, clear, confirmDialog, download, go } from '../ui.js';
 import { showRecoveryKey } from './auth.js';
 import { applyAppearance } from '../appearance.js';
@@ -26,6 +26,37 @@ async function modelSection(box) {
       h('dt', null, 'Memory'), h('dd', null, info.memoryGB ? `${info.memoryGB >= 8 ? '8 GB or more' : info.memoryGB + ' GB'} reported` : 'Not reported by this browser'),
       h('dt', null, 'Free browser storage'), h('dd', null, info.freeGB !== null ? `${info.freeGB.toFixed(1)} GB${info.persisted ? ' · protected from automatic clearing' : ''}` : 'Unknown')),
     !info.webgpu ? h('div', { class: 'notice warn' }, icon('info', 18), h('span', null, 'On-device AI needs WebGPU. Use a current version of Safari (iOS/iPadOS/macOS 26 or later), Chrome or Edge. Cadence will not fall back to templates or to a cloud service; without a model it simply cannot draft, though you can still organise matches and conversations.')) : null));
+
+  // ---- optional cloud model (Groq)
+  {
+    const C = CLOUD_MODEL;
+    const active = s.selectedKey === C.key;
+    const has = llm.cloud.hasKey();
+    const card = h('div', { class: 'card model cloud' + (active ? ' active' : '') },
+      h('div', { class: 'row between gap wrap' }, h('h3', null, 'High quality: ', C.name), h('span', { class: 'row gap' },
+        active ? h('span', { class: 'badge sent' }, 'In use') : has ? h('span', { class: 'badge' }, 'Key added') : null)),
+      h('p', { class: 'muted small' }, `Model by ${C.developer}, ${C.origin} · ${C.license} licence (open-weight) · ${C.params} parameters · run by ${C.host}`),
+      h('p', { class: 'small' }, C.quality + ' Free with your own Groq key: about 1,000 requests and 200,000 tokens a day, enough for dozens of rounds of suggestions.'),
+      h('p', { class: 'small verdict risky' }, icon('info', 16), h('span', null, h('strong', null, 'Not on-device. '), 'When this model is in use, the text Cadence sends to write a suggestion (relevant details from My Voice, this match’s profile and your conversation) goes to Groq over an encrypted connection. Groq states it does not train on API data. Turn on Zero Data Retention in your Groq account so it is not stored. Everything else stays encrypted on this device.')));
+    const keyInput = h('input', { type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, placeholder: has ? 'Key saved — paste a new one to replace it' : 'Paste your Groq API key (starts with gsk_)', 'aria-label': 'Groq API key', id: 'groq-key' });
+    const status = h('p', { class: 'small', 'aria-live': 'polite' });
+    const row = h('div', { class: 'row gap wrap' },
+      btn(has ? 'Replace key' : 'Save key', async () => {
+        try { status.textContent = 'Checking the key with Groq…'; await llm.cloud.testKey(keyInput.value.trim()); await llm.cloud.setKey(keyInput.value); keyInput.value = ''; toast('Groq key saved and working'); modelSection(box); }
+        catch (e) { status.textContent = e.message; }
+      }, { small: true, kind: has ? '' : 'primary' }),
+      has && !active ? btn('Use this model', async () => { try { await llm.install(C.key); toast('Cadence will now write with gpt-oss-120b on Groq'); modelSection(box); } catch (e) { toast(e.message, 'error'); } }, { small: true, kind: 'primary' }) : null,
+      has ? btn('Test key', async () => { status.textContent = 'Checking…'; try { await llm.cloud.testKey(); status.textContent = 'The key works.'; } catch (e) { status.textContent = e.message; } }, { small: true }) : null,
+      has ? btn('Remove key', async () => { if (!(await confirmDialog('Remove your Groq key from Cadence?', { confirmLabel: 'Remove', danger: true, detail: 'Cadence stops using Groq. The key itself still works until you delete it on console.groq.com.' }))) return; await llm.remove(C.key); toast('Groq key removed'); modelSection(box); }, { small: true, kind: 'danger', icon: 'trash' }) : null);
+    card.append(field('Groq API key', keyInput, 'Stored encrypted with the rest of your account and never included in exports or backups.'), row, status,
+      h('details', { class: 'small' }, h('summary', null, 'How to get a free key'), h('ol', null,
+        h('li', null, 'Open ', h('a', { href: 'https://console.groq.com', target: '_blank', rel: 'noopener' }, 'console.groq.com'), ' and create a free account.'),
+        h('li', null, 'In Settings → Data Controls, turn on Zero Data Retention.'),
+        h('li', null, 'In API Keys, create a key named Cadence and copy it. It is shown only once.'),
+        h('li', null, 'Paste it above and tap Save key.'))));
+    box.append(card);
+    box.append(h('h3', { class: 'section-title' }, 'On-device models'), h('p', { class: 'muted small' }, 'Private: nothing leaves this device. Smaller, so the writing is more basic.'));
+  }
 
   for (const m of MODELS) {
     const vd = llm.verdict(m, info, installed[m.key]);
@@ -66,7 +97,7 @@ async function modelSection(box) {
   const judge = h('input', { type: 'checkbox', checked: G.reviewEnabled(profile), onChange: async (e) => { const p = G.getProfile(); p.options = { ...(p.options || {}), [key]: e.target.checked }; await G.saveProfile(p); } });
   box.append(h('label', { class: 'check card' }, judge, h('span', null, h('strong', null, 'Second-opinion review. '), 'After drafting, the model re-reads its own suggestions and rewrites any it judges generic or unnatural. Better results, but slower.', info.mobile ? ' Off by default on phones, where Cadence also writes three suggestions instead of four to keep each run short.' : '', ' The rule-based checks always run.')));
   if (info.mobile) box.append(h('p', { class: 'muted small' }, llm.screenWakeSupported() ? 'Cadence keeps the screen on while it writes. Stay in the app until the suggestions appear: leaving it can make the phone release the AI model.' : 'Keep Cadence open on screen while it writes. If the screen locks or you switch apps, the phone can release the AI model.'));
-  box.append(h('p', { class: 'muted small' }, 'Every model offered is developed by a US organisation. All are open source under an OSI-approved licence except Llama 3.2 1B, which is free to use under Meta’s own licence and is offered because it fits in an iPhone’s browser. Cadence never changes model on its own and has no cloud fallback.'));
+  box.append(h('p', { class: 'muted small' }, 'Every model offered is developed by a US organisation. All are open source except Llama 3.2 1B, which is free to use under Meta’s own licence. Cadence never changes model on its own: it uses Groq only when you choose it here, and never falls back to it.'));
 }
 
 export function render(root) {
@@ -166,8 +197,8 @@ export function render(root) {
   // ---- Privacy
   root.append(h('h2', { class: 'section-title' }, 'How your privacy works'), h('div', { class: 'card prose small' },
     h('p', null, h('strong', null, 'Stored on this device only. '), 'Your voice profile, matches, conversations, screenshots, suggestions and preferences are kept in this browser’s storage, encrypted with a key derived from your passphrase (AES-256-GCM; PBKDF2-SHA-256, 600,000 rounds). Nothing is synchronised; there is no Cadence server and no cloud copy.'),
-    h('p', null, h('strong', null, 'Processed on this device only. '), 'The language model and the screenshot reader both run in this browser. The site’s security policy blocks the page from contacting any host except this site and the two hosts that serve the public model files (huggingface.co and raw.githubusercontent.com). Those requests download files; they carry none of your content.'),
-    h('p', null, h('strong', null, 'No tracking. '), 'No analytics, no advertising, no third-party scripts or fonts. Nothing you write is used to train any model.'),
+    h('p', null, h('strong', null, 'Processed on this device, unless you choose Groq. '), 'With an on-device model, the language model and the screenshot reader both run in this browser and none of your content leaves it. If you choose the optional Groq model, the text needed to write each suggestion is sent to Groq (api.groq.com); nothing else is. The site’s security policy blocks every other host except the two that serve the public model files (huggingface.co and raw.githubusercontent.com), which only download files.'),
+    h('p', null, h('strong', null, 'No tracking. '), 'No analytics, no advertising, no third-party scripts or fonts. Cadence never uses what you write to train a model, and Groq states it does not either.'),
     h('p', null, h('strong', null, 'If you lose your device or passphrase. '), 'A lost device takes its data with it unless you made a backup. A forgotten passphrase can be reset with your recovery key. If both are lost, the data cannot be recovered by anyone, by design.'),
     h('p', null, h('strong', null, 'Browser storage can be cleared. '), 'Clearing site data, or a browser reclaiming space, erases accounts and downloaded models. Cadence asks the browser to protect its storage, and an encrypted backup is the reliable safeguard.'),
     h('p', null, h('strong', null, 'Other people’s information. '), 'Profiles and messages you add belong to real people. Keep them private, and delete a match’s data when you no longer need it.')));

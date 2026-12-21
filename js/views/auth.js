@@ -33,9 +33,9 @@ export async function render(root, onUnlocked) {
         h('h1', null, 'Say it the way you’d say it, at your best.'),
         h('p', null, 'Cadence is a private writing consultant for dating conversations. It learns how you actually talk, pays attention to the person you’re talking to, and helps you write messages that sound like you.'),
         h('ul', { class: 'points' },
-          h('li', null, icon('lock', 18), h('span', null, h('strong', null, 'Private by construction. '), 'The AI runs on this device. Profiles and conversations are never sent to a server.')),
+          h('li', null, icon('lock', 18), h('span', null, h('strong', null, 'Private by default. '), 'Your data is stored only on this device. The AI can run on this device too; an optional, stronger model runs on Groq’s servers only if you choose it.')),
           h('li', null, icon('shield', 18), h('span', null, h('strong', null, 'Encrypted. '), 'Everything you save is encrypted with a passphrase only you know.')),
-          h('li', null, icon('wave', 18), h('span', null, h('strong', null, 'Yours. '), 'No subscription, no per-message fees, no account on anyone’s cloud.'))),
+          h('li', null, icon('wave', 18), h('span', null, h('strong', null, 'Yours. '), 'No subscription, no per-message fees, no Cadence account on anyone’s cloud.'))),
         btn('Create your account', () => { st.view = 'create'; draw(); }, { kind: 'primary' }),
         accounts.length ? btn('I already have an account on this device', () => { st.view = 'unlock'; draw(); }) : null));
       return;

@@ -4,6 +4,7 @@
 // raw.githubusercontent.com). No profile, conversation or prompt text is ever sent anywhere.
 import { MODELS, modelByKey } from './models.js';
 import { device } from './store.js';
+import * as cloud from './cloud.js';
 
 let webllmP = null;
 const webllm = () => (webllmP ||= import('../vendor/web-llm/index.js'));
@@ -114,6 +115,7 @@ export async function init() {
 
 export async function isInstalled(key) {
   const model = modelByKey(key); if (!model) return false;
+  if (model.cloud) return cloud.hasKey();
   try {
     const lib = await webllm();
     for (const v of Object.values(model.variants)) if (await lib.hasModelInCache(v.id, await appConfigFor(v))) return true;
@@ -127,6 +129,13 @@ function killWorker() { if (worker) { try { worker.terminate(); } catch { /* gon
 export async function install(key) {
   const model = modelByKey(key);
   if (!model) throw new Error('Unknown model.');
+  if (model.cloud) {
+    if (!cloud.hasKey()) throw new Error('Add your Groq API key first.');
+    killWorker(); // free the on-device model's memory
+    await device.set('modelKey', key);
+    set({ selectedKey: key, phase: 'ready', progress: 1, detail: '', loadedId: key, error: null });
+    return;
+  }
   const info = await assessDevice();
   const vd = verdict(model, info, await isInstalled(key));
   if (vd.level === 'no') throw new Error(vd.reason);
@@ -185,6 +194,7 @@ export async function unload() {
 
 export async function remove(key) {
   const model = modelByKey(key); if (!model) return;
+  if (model.cloud) { await cloud.setKey(''); if (state.selectedKey === key) { await device.del('modelKey'); set({ selectedKey: null, phase: 'idle', loadedId: null }); } return; }
   await unload();
   const lib = await webllm();
   for (const v of Object.values(model.variants)) { try { await lib.deleteModelAllInfoInCache(v.id, await appConfigFor(v)); } catch { /* not cached */ } }
@@ -194,6 +204,12 @@ export async function remove(key) {
 /** Make sure the chosen model is in memory (loads from the local cache; no download if installed). */
 export async function ensureReady() {
   if (testEngine) return;
+  const m = modelByKey(state.selectedKey);
+  if (m && m.cloud) {
+    if (!cloud.hasKey()) throw new NoModelError('Add your Groq API key in Settings → AI model, or choose an on-device model.');
+    if (state.phase !== 'ready' && state.phase !== 'generating') set({ phase: 'ready', loadedId: m.key, error: null });
+    return;
+  }
   if (engine && (state.phase === 'ready' || state.phase === 'generating')) return;
   if (!state.selectedKey) throw new NoModelError('No language model is installed yet. Install one in Settings → AI model.');
   await install(state.selectedKey);
@@ -202,6 +218,7 @@ export async function ensureReady() {
 // ---------- generation ----------
 let chain = Promise.resolve();
 let cancelFlag = false;
+let cloudAbort = null;
 let running = 0;
 let wentHidden = false;
 
@@ -245,6 +262,21 @@ export function complete(prompt, opts = {}) {
       const out = await testEngine([{ role: 'user', content: prompt }], opts);
       if (cancelFlag) throw new CancelledError();
       return String(out);
+    }
+    if (modelByKey(state.selectedKey) && modelByKey(state.selectedKey).cloud) {
+      set({ phase: 'generating' });
+      cloudAbort = new AbortController();
+      try {
+        const out = await cloud.chat(prompt, { ...opts, signal: cloudAbort.signal, onWait: (s) => set({ detail: `Waiting ${s}s for Groq’s free-tier limit…` }) });
+        if (cancelFlag) throw new CancelledError();
+        return out;
+      } catch (e) {
+        if (cancelFlag || (e && e.name === 'AbortError')) throw new CancelledError();
+        throw e;
+      } finally {
+        cloudAbort = null;
+        if (state.phase === 'generating') set({ phase: 'ready', detail: '' });
+      }
     }
     set({ phase: 'generating' });
     try {
@@ -299,17 +331,20 @@ export function complete(prompt, opts = {}) {
 
 export function cancel() {
   cancelFlag = true;
+  if (cloudAbort) cloudAbort.abort();
   try { if (engine) engine.interruptGenerate(); } catch { /* ignore */ }
 }
 
 export const isReady = () => !!testEngine || state.phase === 'ready' || state.phase === 'generating';
-export const hasModel = () => !!testEngine || !!state.selectedKey;
+export const hasModel = () => !!testEngine || (!!state.selectedKey && (!isCloud() || cloud.hasKey()));
 // Phones get a 2,048-token context window. Safari on iPhone caps the memory one page may use, and a
 // smaller window reserves about 256 MB less for the 1B model. Prompts are shrunk to fit (context.fit).
-export const contextFor = (model, info) => (info && info.mobile && model.tier === 'phone' ? 2048 : model.context);
+export const contextFor = (model, info) => (model.cloud ? model.context : info && info.mobile && model.tier === 'phone' ? 2048 : model.context);
 /** Largest prompt (in estimated tokens) that leaves room for `outputTokens` of reply. */
 export const promptRoom = (outputTokens) => contextBudget() - outputTokens - 48;
 export const contextBudget = () => { const m = modelByKey(state.selectedKey); return m ? contextFor(m, deviceInfo) : 4096; };
 export const onPhone = () => !!(deviceInfo && deviceInfo.mobile);
 export const currentModel = () => modelByKey(state.selectedKey);
+export const isCloud = () => { const m = modelByKey(state.selectedKey); return !!(m && m.cloud); };
+export { cloud };
 export { MODELS };

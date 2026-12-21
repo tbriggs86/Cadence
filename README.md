@@ -4,6 +4,8 @@ A private, on-device writing consultant for dating conversations. Static web app
 
 ## How it works
 
+- **Optional cloud model:** gpt-oss-120b (OpenAI, open-weight, Apache 2.0) served by Groq (`js/cloud.js`), used only when the user selects it and adds their own free Groq API key. When selected, the text of each generation request is sent to `api.groq.com`; nothing else is. The key is stored encrypted and excluded from exports.
+
 - **AI runs in the browser** on WebGPU through the vendored [WebLLM](https://github.com/mlc-ai/web-llm) runtime (`vendor/web-llm`). The user picks one model in Settings; Cadence never switches model and has no cloud or template fallback.
 - **Approved models** (`js/models.js`): OLMo 2 1B Instruct and OLMo 2 7B Instruct (Allen Institute for AI, Seattle; Apache 2.0), Phi-4 mini Instruct (Microsoft, Redmond; MIT) and Llama 3.2 1B Instruct (Meta, Menlo Park; Llama 3.2 Community License, which is free to use but not OSI open source; included because it is the only qualifying-origin model small enough for Safari's per-page memory cap on iPhone). The compiled runtime file for each is pinned by SHA-384 hash.
 - **Screenshots are read on-device** with Tesseract compiled to WebAssembly (`vendor/tesseract`, English data included).

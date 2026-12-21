@@ -11,6 +11,7 @@ export const RECENT_MESSAGES = 12;
 /** Character budgets by model tier. Smaller models and phones get tighter prompts. */
 export function budgets(tier, scale = 1) {
   const b = tier === 'phone' ? { voice: 650, samples: 420, match: 650, convo: 900, avoid: 260, example: false }
+    : tier === 'cloud' ? { voice: 1000, samples: 650, match: 1000, convo: 1500, avoid: 400, example: true }
     : tier === 'workstation' ? { voice: 1800, samples: 1100, match: 1800, convo: 3200, avoid: 600, example: true }
     : { voice: 1400, samples: 900, match: 1500, convo: 2600, avoid: 500, example: true };
   if (scale === 1) return b;

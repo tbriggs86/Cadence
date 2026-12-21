@@ -81,5 +81,20 @@ export const MODELS = [
     context: 4096,
   },
 ];
-export const modelByKey = (key) => MODELS.find((m) => m.key === key) || null;
+// Optional cloud model. Not on-device: chosen only by the user, with their own Groq API key.
+export const CLOUD_MODEL = {
+  key: 'groq-gpt-oss-120b',
+  cloud: true,
+  name: 'gpt-oss-120b (runs on Groq)',
+  developer: 'OpenAI',
+  origin: 'San Francisco, California, USA',
+  host: 'Groq, Mountain View, California, USA',
+  license: 'Apache 2.0',
+  source: 'https://huggingface.co/openai/gpt-oss-120b',
+  params: '117 billion (5.1 billion active)',
+  tier: 'cloud',
+  quality: 'Far stronger writer than any model that fits on a phone.',
+  context: 6000, // Groq’s free tier accepts about 8,000 tokens a minute, so prompts stay compact
+};
+export const modelByKey = (key) => MODELS.find((m) => m.key === key) || (key === CLOUD_MODEL.key ? CLOUD_MODEL : null);
 export const ALL_VARIANT_IDS = MODELS.flatMap((m) => [m.variants.f16.id, m.variants.f32.id]);
