@@ -3,10 +3,12 @@ import * as store from '../store.js';
 import * as llm from '../llm.js';
 import * as G from '../generate.js';
 import { MODELS, CLOUD_MODEL } from '../models.js';
-import { h, btn, icon, toast, sheet, field, chips, clear, confirmDialog, download, go } from '../ui.js';
+import { h, btn, icon, toast, sheet, field, chips, clear, confirmDialog, download, go, copyText } from '../ui.js';
 import { showRecoveryKey } from './auth.js';
 import { applyAppearance } from '../appearance.js';
 import { VERSION } from '../version.js';
+import { claudeExport } from '../export-md.js';
+import * as G from '../generate.js';
 
 let installPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
@@ -167,13 +169,34 @@ export function render(root) {
     h('div', { class: 'row gap wrap' },
       btn('Encrypted backup', () => backupSheet(), { small: true, icon: 'download', kind: 'primary' }),
       btn('Export readable copy', async () => { if (!(await confirmDialog('Export an unencrypted copy?', { confirmLabel: 'Export', detail: 'The file contains your profiles and conversations in readable form (screenshots are not included). Store it somewhere private.' }))) return; download(`cadence-export-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(store.exportData(), null, 2)); }, { small: true, icon: 'download' }),
-      btn('Restore from a file', () => restoreSheet(), { small: true })),
+      btn('Restore from a file', () => restoreSheet(), { small: true }),
+      btn('Export for Claude', () => claudeSheet(), { small: true, icon: 'download' })),
     h('div', { class: 'row gap wrap' },
       btn('Clear learned preferences', () => go('#voice'), { small: true }),
       btn('Delete account and all data', async () => {
         if (!(await confirmDialog('Delete your account and everything in it?', { danger: true, confirmLabel: 'Delete everything', detail: 'Erases your voice profile, matches, conversations, screenshots and suggestions from this device. There is no copy anywhere else unless you exported one. Downloaded AI models are shared by all accounts on this device and can be removed above.' }))) return;
         await store.deleteAccount(account.id); toast('Account deleted');
       }, { small: true, kind: 'danger', icon: 'trash' })));
+
+  function claudeSheet() {
+    const files = claudeExport({ profile: G.getProfile(), matches: store.all('match').sort((a, b) => (a.name || '').localeCompare(b.name || '')), recs: store.all('rec'), accountName: account.name });
+    const chosen = new Set(files.map((f) => f.name));
+    const asFiles = () => files.filter((f) => chosen.has(f.name)).map((f) => new File([f.text], f.name, { type: 'text/markdown' }));
+    const canShareFiles = () => { try { return !!(navigator.canShare && navigator.canShare({ files: asFiles().slice(0, 1) })); } catch { return false; } };
+    const list = h('ul', { class: 'prefs' }, files.map((f) => {
+      const cb = h('input', { type: 'checkbox', checked: true, 'aria-label': 'Include ' + f.name, onChange: (e) => { if (e.target.checked) chosen.add(f.name); else chosen.delete(f.name); } });
+      return h('li', null, cb, h('div', { class: 'grow' }, h('div', null, f.name), h('span', { class: 'muted small' }, `${Math.max(1, Math.round(f.text.length / 1000))} KB`)),
+        h('button', { class: 'icon-btn', 'aria-label': 'Copy ' + f.name, onClick: async () => { if (await copyText(f.text)) toast('Copied ' + f.name); } }, icon('copy', 16)));
+    }));
+    sheet({ title: 'Export for Claude', wide: true, body: h('div', null,
+      h('p', null, 'Readable documents for a Claude project: your My Voice profile, and one document per match with what you know about them and your conversation. No passphrases, API keys or screenshots are included.'),
+      h('div', { class: 'notice warn' }, icon('info', 18), h('span', null, 'Uploaded documents are stored with your Claude account, not only on this phone, and match documents contain other people’s messages. Upload only what you need, and delete a match’s document from the project when you no longer need it.')),
+      list,
+      h('div', { class: 'row gap wrap top' },
+        canShareFiles() ? btn('Share or save files', async () => { const fs = asFiles(); if (!fs.length) return toast('Choose at least one document', 'error'); try { await navigator.share({ files: fs, title: 'Cadence for Claude' }); } catch (e) { if (e.name !== 'AbortError') toast('Sharing failed: ' + e.message, 'error'); } }, { kind: 'primary', icon: 'download' }) : null,
+        btn('Download files', () => { const fs = files.filter((f) => chosen.has(f.name)); if (!fs.length) return toast('Choose at least one document', 'error'); fs.forEach((f, i) => setTimeout(() => download(f.name, f.text, 'text/markdown'), i * 400)); }, { kind: canShareFiles() ? '' : 'primary', icon: 'download' })),
+      h('p', { class: 'muted small' }, 'On iPhone, “Share or save files” lets you choose Save to Files, then upload them to your Claude project from the Files app. You can also copy any document with its copy button and paste it into the project as text.')) });
+  }
 
   function backupSheet() {
     const p = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'Passphrase for this backup file' });

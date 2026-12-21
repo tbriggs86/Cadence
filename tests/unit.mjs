@@ -395,6 +395,22 @@ await test('Groq: key format, streaming, per-minute wait, daily limit, and keys 
   assert.ok(!cloud.hasKey());
 });
 
+await test('Export for Claude: readable, attributed documents with no secrets', async () => {
+  const { claudeExport } = await import('../js/export-md.js');
+  const cloud = await import('../js/cloud.js');
+  await cloud.setKey('gsk_' + 'b'.repeat(40));
+  const files = claudeExport({ profile: G.getProfile(), matches: store.all('match'), recs: store.all('rec'), accountName: 'Tom' });
+  const voice = files[0].text, mayas = files.filter((f) => /maya/.test(f.name)), maya = mayas.map((f) => f.text).find((t) => /Hinge/.test(t));
+  assert.equal(mayas.length, 2); assert.ok(mayas.some((f) => f.name === 'cadence-match-maya-2.md'), 'two matches with the same name get distinct files');
+  assert.equal(files[0].name, 'cadence-my-voice.md');
+  assert.match(voice, /# My Voice — Tom/); assert.match(voice, /Witty, Thoughtful, Reserved/); assert.match(voice, /structural engineer/i); assert.match(voice, /Writing samples/);
+  assert.match(voice, /Message length:\*\* In the middle|Message length:\*\* \d\/5/);
+  assert.match(maya, /# Match — Maya/); assert.match(maya, /belong to Maya, never to me/); assert.match(maya, /antique radios/i); assert.match(maya, /\*\*Maya:\*\*/);
+  for (const f of files) { assert.ok(!f.text.includes('gsk_'), 'no API key'); assert.ok(!/undefined|\[object Object\]/.test(f.text), f.name + ' has no rendering glitches'); }
+  assert.ok(!/radio|cello|attorney/i.test(voice), 'the match’s details never appear in My Voice');
+  await cloud.setKey('');
+});
+
 await test('deleting the account removes every record', async () => {
   const id = store.currentAccount().id;
   await store.deleteAccount(id);
