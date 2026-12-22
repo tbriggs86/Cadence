@@ -35,6 +35,22 @@ export function modelStatusCard() {
     h('div', { class: 'dot' }), h('div', { class: 'grow' }, h('strong', null, m ? m.name : 'On-device AI model'), h('div', { class: 'muted small' }, m ? `${m.cloud ? (llm.hasModel() ? 'Ready' : 'Needs your Groq key') + ' · runs on Groq’s servers' : label + ' · runs on this device'}` : 'Required before Cadence can write. Tap to set up.')), icon('right', 18));
 }
 
+const isIPhone = () => /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform || ''));
+
+/** A one-time welcome for each account that has no AI model yet. */
+async function maybeShowModelWelcome(account) {
+  const key = 'modelWelcome:' + account.id;
+  try { if (await store.device.get(key, false)) return; await store.device.set(key, true); } catch { return; }
+  if (document.querySelector('.sheet')) return;
+  const close = sheet({ title: 'Welcome to Cadence', body: h('div', null,
+    h('p', null, h('strong', null, 'One step before Cadence can write: choose the AI model that writes your suggestions.'), ' Go to ', h('strong', null, 'Settings → AI model'), ' and pick one of these:'),
+    h('ul', { class: 'points' },
+      h('li', null, icon('spark', 18), h('span', null, h('strong', null, 'High quality (Groq). '), 'The best writing, free with your own Groq key, which takes about five minutes to set up. The text needed for each suggestion is sent to Groq.')),
+      h('li', null, icon('lock', 18), h('span', null, h('strong', null, 'On-device. '), 'Free and fully private: nothing leaves your phone. The writing is more basic, and it needs a fairly powerful device.'))),
+    isIPhone() ? h('div', { class: 'notice soft' }, icon('info', 18), h('span', null, 'On iPhone, Safari limits how much memory a web app can use, so on-device models usually can’t run. Choose Groq.')) : null,
+    h('div', { class: 'row end gap top' }, btn('Later', () => close(), { small: true }), btn('Choose a model', () => { close(); go('#settings'); }, { kind: 'primary' }))) });
+}
+
 export function home(root) {
   const account = store.currentAccount();
   const profile = G.getProfile();
@@ -45,8 +61,13 @@ export function home(root) {
   const hour = new Date().getHours();
   root.append(h('header', { class: 'page-head' }, h('p', { class: 'eyebrow' }, hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'), h('h1', null, account.name)));
 
-  if (!profile.onboarded) root.append(h('a', { class: 'card hero', href: '#voice' }, h('h2', null, 'Teach Cadence your voice'), h('p', null, 'A short interview about how you talk, what you find funny and what you’d never say. It’s what makes suggestions sound like you instead of like an app.'), h('span', { class: 'btn primary' }, comp.answered ? 'Continue the interview' : 'Start the interview')));
-  root.append(modelStatusCard());
+  // Step 1 for every new user: choose an AI model. Nothing can be written until they do.
+  if (!llm.hasModel()) {
+    root.append(h('a', { class: 'card hero', href: '#settings', id: 'choose-model' }, h('p', { class: 'eyebrow light' }, 'Step 1'), h('h2', null, 'Choose your AI model'), h('p', null, 'Cadence can’t write any suggestions until you pick the AI that does the writing. It takes a minute or two.'), h('span', { class: 'btn primary' }, 'Choose a model')));
+    maybeShowModelWelcome(account);
+  }
+  if (!profile.onboarded) root.append(h('a', { class: 'card hero' + (llm.hasModel() ? '' : ' soft'), href: '#voice' }, !llm.hasModel() ? h('p', { class: 'eyebrow light' }, 'Step 2') : null, h('h2', null, 'Teach Cadence your voice'), h('p', null, 'A short interview about how you talk, what you find funny and what you’d never say. It’s what makes suggestions sound like you instead of like an app.'), h('span', { class: 'btn primary' }, comp.answered ? 'Continue the interview' : 'Start the interview')));
+  if (llm.hasModel()) root.append(modelStatusCard());
 
   root.append(h('div', { class: 'quick' },
     h('button', { class: 'quick-btn', onClick: () => matchForm(null, (m) => go(`#match/${m.id}/profile`)) }, icon('plus'), h('span', null, 'Add new match')),

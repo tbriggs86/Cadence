@@ -40,7 +40,12 @@ await step('create an account and see the recovery key', async () => {
   const key = await page.$eval('.recovery', (e) => e.textContent);
   assert.match(key, /^([A-Z2-9]{4}-){5}[A-Z2-9]{4}$/);
   await page.click('.auth-card input[type=checkbox]'); await clickText('Continue');
-  await waitText('Teach Cadence your voice'); await shot('01-home-empty');
+  await waitText('One step before Cadence can write'); await shot('01-model-welcome');
+  assert.match(await text(), /Settings → AI model/);
+  await clickText('Later'); await sleep(200);
+  await waitText('Choose your AI model'); await waitText('Teach Cadence your voice'); await shot('01-home-empty');
+  await page.evaluate(() => { location.hash = '#matches'; }); await sleep(200); await page.evaluate(() => { location.hash = '#home'; }); await sleep(300);
+  assert.equal(await page.$('.sheet'), null, 'the welcome appears only once per account');
 });
 
 await step('My Voice interview saves answers and builds the profile', async () => {
